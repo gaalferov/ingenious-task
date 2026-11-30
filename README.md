@@ -53,8 +53,9 @@ The invoice should contain the following fields:
 
 We look at the overall shape of the solution, not a checklist. In particular:
 * Architecture, separation of concerns, and clarity of module boundaries.
-* Testing strategy — what you chose to test and why.
-* How the send/deliver workflow behaves when things do not go as expected.
+* How the solution would work in a larger application with more modules.
+* Testing strategy: what you chose to test and why.
+* How the send/deliver workflow behaves when things do not go as expected: where it can fail and how it recovers.
 
 ## Note on the Notification Module:
 
