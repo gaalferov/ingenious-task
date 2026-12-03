@@ -43,6 +43,14 @@ Everything runs in Docker through `make`; PHP and Composer are not installed on 
 - PHPUnit, `tests/Unit` and `tests/Feature`, test method names in camelCase (`testDeliveredHookDispatchesEvent`), like the existing tests.
 - Tests run against the PostgreSQL `testing` database (`phpunit.xml` forces it), never the development database.
 
+## Commits
+
+- Conventional Commits: `<type>(<scope>): <imperative summary>`, types `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `ci`, `style`, `chore`; the scope (`invoices`, `notifications`) is optional.
+- One logical change per commit, each green on `make check`. A mechanical change (lock file, mass formatting) and a change to existing given code get their own commits.
+- A body only when the reason is not obvious from the summary (send order, idempotency, locking).
+- Fix unpushed work by folding the fix into the commit it corrects, not with a follow-up "fix" commit.
+- Commits carry the author's identity only, no co-author trailers for tools. `main` is protected: changes reach it through pull requests with green checks.
+
 ## Safety
 
 - Never read or print `.env`; use `.env.example` for the variable names. Never run `docker compose config` without `--quiet`.
