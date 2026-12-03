@@ -10,6 +10,7 @@ Changes made on top of the original task repository, with a short reason.
 - Code quality: `declare(strict_types=1)` in all application code (`app`, `src`, `database`, `tests`); framework files (`bootstrap`, `config`, `public`, `routes`, `artisan`) stay as Laravel ships them. The PHP 8.5 `PDO::MYSQL_ATTR_SSL_CA` deprecation in the DB config is fixed (clean test output).
 - Quality gates: Pint, Larastan at PHPStan max level with no baseline, and Deptrac so modules talk to each other only through their `Api`; `make check` runs them all with the tests, and GitHub Actions CI runs the same gates plus `composer audit` (actions pinned to commit SHAs, read-only token).
 - Claude Code setup: project instructions (`CLAUDE.md`), two read-only review agents, a static-analysis skill and two hooks that only check and never rewrite files.
+- Docs: a project README (setup, commands, quality gates, structure); the original task description moved unchanged to `TASK.md`.
 
 ## Noticed, intentionally not changed
 

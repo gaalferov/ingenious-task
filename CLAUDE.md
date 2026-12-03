@@ -4,7 +4,7 @@ Guidance for Claude Code in this repository.
 
 ## What this is
 
-A Laravel 13 / PHP 8.5 modular monolith with an Invoices module next to a Notifications module. Requirements for the Invoices module are in `README.md`; infrastructure changes are summarised in `IMPROVEMENTS.md`.
+A Laravel 13 / PHP 8.5 modular monolith with an Invoices module next to a Notifications module. Requirements for the Invoices module are in `TASK.md`; infrastructure changes are summarised in `IMPROVEMENTS.md`.
 
 ## Commands
 
