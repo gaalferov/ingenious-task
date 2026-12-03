@@ -9,7 +9,7 @@ EXEC := $(COMPOSE) exec -T -u sail app
 HOST_UID := $(shell id -u)
 HOST_GID := $(shell id -g)
 
-.PHONY: help setup env-file bootstrap-vendor up down sh artisan composer migrate fresh test
+.PHONY: help setup env-file bootstrap-vendor up down sh artisan composer migrate fresh test audit
 
 help: ## List the available targets
 	@grep -hE '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -54,3 +54,6 @@ fresh: ## Drop all tables, migrate and seed
 
 test: ## Run the test suite
 	$(EXEC) php artisan test
+
+audit: ## Check the locked dependencies for known security advisories
+	$(EXEC) composer audit
