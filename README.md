@@ -38,8 +38,10 @@ Ports are bound to `127.0.0.1` and are deliberately non-standard, so they do not
 |---|---|
 | `make setup` | First run and re-run: `.env`, dependencies, containers, app key, migrations |
 | `make up` / `make down` | Start / stop the containers (volumes are kept) |
-| `make sh` | Shell in the app container |
+| `make sh` / `make tinker` / `make psql` | Shell, Tinker or psql in the containers |
+| `make logs` | Follow the container logs |
 | `make test` | Run the test suite |
+| `make test-filter name=...` / `make coverage` | Run matching tests / the suite with a coverage summary |
 | `make lint` / `make lint-fix` | Check / fix code style (Pint) |
 | `make analyse` | Static analysis (Larastan, PHPStan level max) |
 | `make deptrac` | Module boundary check |

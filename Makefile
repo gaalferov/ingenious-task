@@ -9,7 +9,7 @@ EXEC := $(COMPOSE) exec -T -u sail app
 HOST_UID := $(shell id -u)
 HOST_GID := $(shell id -g)
 
-.PHONY: help setup env-file bootstrap-vendor up down sh artisan composer migrate fresh test audit lint lint-fix analyse deptrac ide-helper check
+.PHONY: help setup env-file bootstrap-vendor up down sh artisan composer migrate fresh test audit lint lint-fix analyse deptrac ide-helper check logs psql tinker test-filter coverage
 
 help: ## List the available targets
 	@grep -hE '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -40,6 +40,15 @@ down: ## Stop and remove the containers (volumes are kept)
 sh: ## Open a shell in the app container
 	$(COMPOSE) exec -u sail app bash
 
+tinker: ## Open Laravel Tinker
+	$(COMPOSE) exec -u sail app php artisan tinker
+
+psql: ## Open psql on the development database
+	$(COMPOSE) exec pgsql sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+
+logs: ## Follow the container logs
+	$(COMPOSE) logs -f --tail=100
+
 artisan: ## Run an artisan command, e.g. make artisan CMD="route:list"
 	$(EXEC) php artisan $(CMD)
 
@@ -54,6 +63,12 @@ fresh: ## Drop all tables, migrate and seed
 
 test: ## Run the test suite
 	$(EXEC) php artisan test
+
+test-filter: ## Run matching tests only, e.g. make test-filter name=Delivered
+	$(EXEC) php artisan test --filter='$(name)'
+
+coverage: ## Run the test suite with a coverage summary (pcov)
+	$(EXEC) php artisan test --coverage
 
 audit: ## Check the locked dependencies for known security advisories
 	$(EXEC) composer audit
