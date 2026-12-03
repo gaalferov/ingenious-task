@@ -9,6 +9,7 @@ Changes made on top of the original task repository, with a short reason.
 - Dependencies updated to close 17 known security advisories in Laravel and Symfony (`make audit` is clean).
 - Code quality: `declare(strict_types=1)` in all application code (`app`, `src`, `database`, `tests`); framework files (`bootstrap`, `config`, `public`, `routes`, `artisan`) stay as Laravel ships them. The PHP 8.5 `PDO::MYSQL_ATTR_SSL_CA` deprecation in the DB config is fixed (clean test output).
 - Quality gates: Pint, Larastan at PHPStan max level with no baseline, and Deptrac so modules talk to each other only through their `Api`; `make check` runs them all with the tests.
+- Claude Code setup: project instructions (`CLAUDE.md`), two read-only review agents, a static-analysis skill and two hooks that only check and never rewrite files.
 
 ## Noticed, intentionally not changed
 
