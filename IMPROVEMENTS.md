@@ -6,7 +6,7 @@ Changes made on top of the original task repository, with a short reason.
 
 - Setup: `make setup` works on a fresh clone and on a re-run (the original `start.sh` built the image before `vendor/` existed and stopped silently on macOS re-runs). PostgreSQL replaces SQLite to match production; tests run on a separate `testing` database.
 - Safer local defaults: no committed `APP_KEY` (generated on setup), ports bound to `127.0.0.1` on non-standard numbers.
-- Dependencies updated to close 17 known security advisories in Laravel and Symfony (`make audit` is clean).
+- Dependencies updated to close 17 known security advisories in Laravel and Symfony (`make audit` is clean). Dependabot proposes weekly Composer, GitHub Actions and Docker image updates (7-day cooldown, majors left for planned upgrades).
 - Code quality: `declare(strict_types=1)` in all application code (`app`, `src`, `database`, `tests`); framework files (`bootstrap`, `config`, `public`, `routes`, `artisan`) stay as Laravel ships them. The PHP 8.5 `PDO::MYSQL_ATTR_SSL_CA` deprecation in the DB config is fixed (clean test output).
 - Quality gates: Pint, Larastan at PHPStan max level with no baseline, and Deptrac so modules talk to each other only through their `Api`; `make check` runs them all with the tests, and GitHub Actions CI runs the same gates plus `composer audit` (actions pinned to commit SHAs, read-only token).
 - Claude Code setup: project instructions (`CLAUDE.md`), two read-only review agents, a static-analysis skill and two hooks that only check and never rewrite files.

@@ -20,7 +20,8 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:18-alpine
+        # Keep in step with docker-compose.yml: Dependabot updates the compose file, not this service.
+        image: postgres:18.7-alpine
         env:
           POSTGRES_DB: testing
           POSTGRES_USER: sail
