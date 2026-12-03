@@ -15,6 +15,7 @@ Changes made on top of the original task repository, with a short reason.
 ## Part 2 - Invoices module
 
 - The Invoices domain (aggregate, value objects, status transitions) has no framework dependency; per-layer Deptrac rules enforce it. The original `StatusEnum` is renamed `InvoiceStatus` (enums take no suffix) and carries the transition table.
+- The Invoices migrations moved unchanged into the module and are loaded by its own service provider, so the module owns its schema; changes go into new migrations (moving a file does not re-run it: Laravel records only the file name).
 
 ## Noticed, intentionally not changed
 
