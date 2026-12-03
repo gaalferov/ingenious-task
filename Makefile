@@ -9,7 +9,7 @@ EXEC := $(COMPOSE) exec -T -u sail app
 HOST_UID := $(shell id -u)
 HOST_GID := $(shell id -g)
 
-.PHONY: help setup env-file bootstrap-vendor up down sh artisan composer migrate fresh test audit lint lint-fix
+.PHONY: help setup env-file bootstrap-vendor up down sh artisan composer migrate fresh test audit lint lint-fix analyse deptrac ide-helper check
 
 help: ## List the available targets
 	@grep -hE '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -63,3 +63,15 @@ lint: ## Check code style with Pint (framework files in bootstrap, config, publi
 
 lint-fix: ## Fix code style with Pint
 	$(EXEC) vendor/bin/pint
+
+analyse: ## Run static analysis (Larastan, PHPStan level max)
+	$(EXEC) vendor/bin/phpstan analyse --no-progress --memory-limit=1G
+
+deptrac: ## Check module boundaries: modules talk to each other only through their Api
+	$(EXEC) vendor/bin/deptrac analyse --config-file=deptrac.yaml --no-progress
+
+ide-helper: ## Generate IDE helper files (gitignored)
+	$(EXEC) php artisan ide-helper:generate
+	$(EXEC) php artisan ide-helper:meta
+
+check: lint analyse deptrac test ## Run all quality gates: style, static analysis, module boundaries, tests
