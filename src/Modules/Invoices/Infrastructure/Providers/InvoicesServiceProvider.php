@@ -4,9 +4,15 @@ declare(strict_types=1);
 
 namespace Modules\Invoices\Infrastructure\Providers;
 
+use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Foundation\Exceptions\Handler;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Support\ServiceProvider;
+use Modules\Invoices\Domain\Exceptions\InvalidInvoiceData;
+use Modules\Invoices\Domain\Exceptions\InvoiceNotFound;
 use Modules\Invoices\Domain\InvoiceRepository;
 use Modules\Invoices\Infrastructure\Persistence\EloquentInvoiceRepository;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Not deferred on purpose: a deferred provider boots only when one of its services is
@@ -22,5 +28,33 @@ final class InvoicesServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->loadMigrationsFrom(__DIR__.'/../Database/Migrations');
+        $this->loadRoutesFrom(__DIR__.'/../../Presentation/routes.php');
+        $this->mapDomainExceptions();
+    }
+
+    /**
+     * The domain knows nothing about HTTP, and the module does not edit the global
+     * bootstrap: it maps its own exceptions here. They are client errors, not failures,
+     * so they are not reported to the log.
+     */
+    private function mapDomainExceptions(): void
+    {
+        $this->callAfterResolving(ExceptionHandler::class, static function (ExceptionHandler $handler): void {
+            if (! $handler instanceof Handler) {
+                return;
+            }
+
+            $handler->dontReport([InvalidInvoiceData::class, InvoiceNotFound::class]);
+
+            $handler->renderable(static fn (InvalidInvoiceData $e): JsonResponse => new JsonResponse(
+                ['message' => $e->getMessage()],
+                Response::HTTP_UNPROCESSABLE_ENTITY,
+            ));
+
+            $handler->renderable(static fn (InvoiceNotFound $e): JsonResponse => new JsonResponse(
+                ['message' => $e->getMessage()],
+                Response::HTTP_NOT_FOUND,
+            ));
+        });
     }
 }
