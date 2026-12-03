@@ -76,7 +76,7 @@ Tests live in `tests/Unit` and `tests/Feature`.
 ## More
 
 - [`IMPROVEMENTS.md`](IMPROVEMENTS.md): changes made to the original setup, and why.
-- [`CLAUDE.md`](CLAUDE.md) and `.claude/`: Claude Code setup for this repository (instructions, review agents, hooks).
+- [`AGENTS.md`](AGENTS.md): rules for AI coding agents working in this repository; [`CLAUDE.md`](CLAUDE.md) and `.claude/` add the Claude Code setup (review agents, a skill, hooks).
 
 ---
 

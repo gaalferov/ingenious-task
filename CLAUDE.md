@@ -1,53 +1,10 @@
 # CLAUDE.md
 
-Guidance for Claude Code in this repository.
+Guidance for Claude Code in this repository. The project rules shared with other agents live in `AGENTS.md`:
 
-## What this is
+@AGENTS.md
 
-A Laravel 13 / PHP 8.5 modular monolith with an Invoices module next to a Notifications module. Requirements for the Invoices module are in `TASK.md`; infrastructure changes are summarised in `IMPROVEMENTS.md`.
-
-## Commands
-
-Everything runs in Docker through `make`; PHP and Composer are not installed on the host. Never run `php`, `composer` or `vendor/bin/*` on the host.
-
-| Command | What it does |
-|---|---|
-| `make setup` | First run and re-run: `.env`, dependencies, containers, app key, migrations |
-| `make up` / `make down` | Start / stop the containers (volumes are kept) |
-| `make sh` | Shell in the app container |
-| `make test` | PHPUnit (`php artisan test`) |
-| `make lint` / `make lint-fix` | Pint check / fix |
-| `make analyse` | Larastan, PHPStan level max, no baseline |
-| `make deptrac` | Module boundary check |
-| `make check` | lint + analyse + deptrac + test; run before calling work done |
-| `make artisan CMD="..."`, `make composer CMD="..."` | Any artisan / composer command |
-
-## Architecture
-
-- Modules live in `src/Modules/<Module>/` (namespace `Modules\<Module>\`), layered as `Api`, `Application`, `Domain`, `Infrastructure`, `Presentation`.
-- A module uses another module only through that module's `Api` namespace (facade interfaces, data objects, events). `deptrac.yaml` enforces this; `make deptrac` fails otherwise.
-- Each module registers its bindings through its own service provider (listed in `bootstrap/providers.php`); its routes file is required from `routes/api.php`.
-- `src/Modules/Notifications` is a mock integration (dummy driver, simulated delivery webhook). Do not change it; adapt to it from the Invoices side.
-- Database: PostgreSQL. Money is stored and calculated as integers.
-
-## Code rules
-
-- Application code (`app`, `src`, `database`, `tests`): `declare(strict_types=1);`, `final` classes, imports via `use` (no inline fully-qualified class names). Pint (`pint.json`) enforces this.
-- Framework files in `bootstrap`, `config`, `public`, `routes` and `artisan` stay as Laravel ships them and are excluded from Pint.
-- PHPStan runs at level max with no baseline. Fix the error; a `@phpstan-ignore <identifier>` is only for a genuine framework limitation and needs a reason comment (see the `phpstan-burndown` skill).
-- English in code, comments and docs; hyphen-minus `-` only, never en or em dashes.
-
-## Tests
-
-- PHPUnit, `tests/Unit` and `tests/Feature`, test method names in camelCase (`testDeliveredHookDispatchesEvent`), like the existing tests.
-- Tests run against the PostgreSQL `testing` database (`phpunit.xml` forces it), never the development database.
-
-## Safety
-
-- Never read or print `.env`; use `.env.example` for the variable names. Never run `docker compose config` without `--quiet`.
-- `IMPROVEMENTS.md` stays short: a few one-line bullets per part, no per-change entries.
-
-## Claude tooling in this repo
+## Claude Code tooling in this repo
 
 - Agents (read-only reviewers): `generalist-reviewer` (what breaks in ordinary and failure flows), `spatie-guidelines-reviewer` (conventions no tool enforces).
 - Skill: `phpstan-burndown` (fixing static-analysis errors without hiding them).

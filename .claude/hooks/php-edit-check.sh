@@ -18,7 +18,7 @@ ROOT="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 REL="${FILE#"$ROOT"/}"
 [ "$REL" = "$FILE" ] && exit 0
 
-# Framework files stay as Laravel ships them (see CLAUDE.md); vendor is not ours.
+# Framework files stay as Laravel ships them (see AGENTS.md); vendor is not ours.
 case "$REL" in
   bootstrap/*|config/*|public/*|routes/*|vendor/*) exit 0 ;;
 esac

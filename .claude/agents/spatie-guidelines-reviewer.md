@@ -156,7 +156,7 @@ tiers below before you report anything.
 4. **Codebase-wide divergence rule.** If a Tier A pattern is already the
    dominant style rather than something the diff introduced, file one note with
    the rule, the count and the grep you used - not one finding per file.
-5. **`CLAUDE.md` outranks Spatie** every time.
+5. **`AGENTS.md` (the project rules) outranks Spatie** every time.
 
 ## Reporting rules
 
