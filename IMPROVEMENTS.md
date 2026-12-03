@@ -7,6 +7,7 @@ Changes made on top of the original task repository, with a short reason.
 - Setup: `make setup` works on a fresh clone and on a re-run (the original `start.sh` built the image before `vendor/` existed and stopped silently on macOS re-runs). PostgreSQL replaces SQLite to match production; tests run on a separate `testing` database.
 - Safer local defaults: no committed `APP_KEY` (generated on setup), ports bound to `127.0.0.1` on non-standard numbers.
 - Dependencies updated to close 17 known security advisories in Laravel and Symfony (`make audit` is clean).
+- Code quality: `declare(strict_types=1)` in all application code (`app`, `src`, `database`, `tests`); framework files (`bootstrap`, `config`, `public`, `routes`, `artisan`) stay as Laravel ships them. The PHP 8.5 `PDO::MYSQL_ATTR_SSL_CA` deprecation in the DB config is fixed (clean test output).
 
 ## Noticed, intentionally not changed
 
