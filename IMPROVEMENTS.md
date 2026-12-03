@@ -16,6 +16,7 @@ Changes made on top of the original task repository, with a short reason.
 
 - The Invoices domain (aggregate, value objects, status transitions) has no framework dependency; per-layer Deptrac rules enforce it. The original `StatusEnum` is renamed `InvoiceStatus` (enums take no suffix) and carries the transition table.
 - The Invoices migrations moved unchanged into the module and are loaded by its own service provider, so the module owns its schema; changes go into new migrations (moving a file does not re-run it: Laravel records only the file name).
+- API writes require an `Idempotency-Key` header: the key is stored in PostgreSQL in the same transaction as the work, so a double click or a retry after a timeout gets the first answer instead of a duplicate.
 
 ## Noticed, intentionally not changed
 

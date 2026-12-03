@@ -11,6 +11,7 @@ parameters:
         - tests
     # Larastan reads column types from migrations; the Invoices migrations live in the module.
     databaseMigrationsPath:
+        - database/migrations
         - src/Modules/Invoices/Infrastructure/Database/Migrations
     # Read model casts from the casts() method body (the Laravel 11+ style), not only from $casts.
     parseModelCastsMethod: true
