@@ -1,9 +1,15 @@
 # Module boundaries: a module may use another module only through that module's Api namespace.
-# Layers inside a module are not enforced here (the given Notifications module is a mock).
+# Inside Invoices the layers are enforced too: the Domain may not depend on the framework,
+# and only Infrastructure (adapters) may speak another module's Api; Application owns ports.
+# The Notifications module is a mock, so only its Api / internals split is checked.
 deptrac:
   paths:
     - ./src
   layers:
+    - name: Framework
+      collectors:
+        - type: classNameRegex
+          value: '#^Illuminate\\#'
     - name: Notifications_Api
       collectors:
         - type: directory
@@ -21,20 +27,41 @@ deptrac:
       collectors:
         - type: directory
           value: src/Modules/Invoices/Api/.*
-    - name: Invoices_Internal
+    - name: Invoices_Domain
       collectors:
-        - type: bool
-          must:
-            - type: directory
-              value: src/Modules/Invoices/.*
-          must_not:
-            - type: directory
-              value: src/Modules/Invoices/Api/.*
+        - type: directory
+          value: src/Modules/Invoices/Domain/.*
+    - name: Invoices_Application
+      collectors:
+        - type: directory
+          value: src/Modules/Invoices/Application/.*
+    - name: Invoices_Infrastructure
+      collectors:
+        - type: directory
+          value: src/Modules/Invoices/Infrastructure/.*
+    - name: Invoices_Presentation
+      collectors:
+        - type: directory
+          value: src/Modules/Invoices/Presentation/.*
   ruleset:
     Notifications_Api: ~
     Notifications_Internal:
       - Notifications_Api
+      - Framework
     Invoices_Api: ~
-    Invoices_Internal:
+    Invoices_Domain: ~
+    Invoices_Application:
+      - Invoices_Domain
+      - Invoices_Api
+      - Framework
+    Invoices_Infrastructure:
+      - Invoices_Domain
+      - Invoices_Application
       - Invoices_Api
       - Notifications_Api
+      - Framework
+    Invoices_Presentation:
+      - Invoices_Application
+      - Invoices_Domain
+      - Invoices_Api
+      - Framework

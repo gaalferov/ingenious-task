@@ -12,6 +12,10 @@ Changes made on top of the original task repository, with a short reason.
 - AI agent setup: tool-agnostic project rules in `AGENTS.md` (imported by `CLAUDE.md`), plus for Claude Code three read-only review agents (general flows, conventions, DDD model and boundaries), skills for domain modeling and static-analysis fixes, and two hooks that only check and never rewrite files.
 - Docs: a project README (setup, commands, quality gates, structure); the original task description moved unchanged to `TASK.md`.
 
+## Part 2 - Invoices module
+
+- The Invoices domain (aggregate, value objects, status transitions) has no framework dependency; per-layer Deptrac rules enforce it. The original `StatusEnum` is renamed `InvoiceStatus` (enums take no suffix) and carries the transition table.
+
 ## Noticed, intentionally not changed
 
 - `config/auth.php` names `'App\Models\User::class'` as a quoted string; there is no User model, so it has no effect.
