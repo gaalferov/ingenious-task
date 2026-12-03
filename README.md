@@ -1,67 +1,83 @@
-## Invoice Structure:
+# Invoices
 
-The invoice should contain the following fields:
-* **Invoice ID**: Auto-generated during creation.
-* **Invoice Status**: Possible states include `draft,` `sending,` and `sent-to-client`.
-* **Customer Name** 
-* **Customer Email** 
-* **Invoice Product Lines**, each with:
-  * **Product Name**
-  * **Quantity**: Integer, must be positive. 
-  * **Unit Price**: Integer, must be positive.
-  * **Total Unit Price**: Calculated as Quantity x Unit Price. 
-* **Total Price**: Sum of all Total Unit Prices.
+A Laravel 13 / PHP 8.5 modular monolith for creating invoices and sending them to customers through a notification module.
 
-## Required Endpoints:
+The Notifications module is a mock integration (a dummy driver and a simulated delivery webhook). The Invoices module is in progress.
 
-1. **View Invoice**: Retrieve invoice data in the format above.
-2. **Create Invoice**: Initialize a new invoice.
-3. **Send Invoice**: Handle the sending of an invoice.
+## Tech stack
 
-## Functional Requirements:
+- PHP 8.5, Laravel 13
+- PostgreSQL 18, Redis
+- Docker (Laravel Sail runtime) and Make
+- PHPUnit, Pint, Larastan (PHPStan level max), Deptrac
+- GitHub Actions
 
-### Invoice Criteria:
+## Getting started
 
-* An invoice can only be created in `draft` status. 
-* An invoice can be created with empty product lines. 
-* An invoice can only be sent if it is in `draft` status. 
-* An invoice can only be marked as `sent-to-client` if its current status is `sending`. 
-* To be sent, an invoice must contain product lines with both quantity and unit price as positive integers greater than **zero**.
+Requirements: Docker with Compose v2 and `make`. PHP and Composer are not needed on the host.
 
-### Invoice Sending Workflow:
+```bash
+make setup
+```
 
-* **Send an email notification** to the customer using the `NotificationFacade`. 
-  * The email's subject and message may be hardcoded or customized as needed. 
-  * Change the **Invoice Status** to `sending` when the invoice is sent.
+`make setup` works on a fresh clone and can be re-run at any time: it creates `.env`, installs dependencies, starts the containers, generates the app key and runs the migrations. `./start.sh` still works and calls it.
 
-### Delivery:
+The app runs at http://localhost:18080 (health check: `/up`).
 
-* Upon successful delivery by the Dummy notification provider:
-  * The **Notification Module** triggers a `WebhookDeliveredEvent` via webhook.
-  * The **Invoice Module** listens for and captures this event.
-  * The **Invoice Status** is updated from `sending` to `sent-to-client`.
-  * **Note**: This transition requires that the invoice is currently in the `sending` status.
+Ports are bound to `127.0.0.1` and are deliberately non-standard, so they do not clash with other local stacks. Change them in `.env`.
 
-## Technical Requirements:
+| Service | Host port | Variable |
+|---|---|---|
+| App | 18080 | `APP_PORT` |
+| PostgreSQL | 15432 | `FORWARD_DB_PORT` |
+| Redis | 16379 | `FORWARD_REDIS_PORT` |
 
-* **Preferred Approach**: Domain-Driven Design (DDD) is preferred for this project. If you have experience with DDD, please feel free to apply this methodology. However, if you are more comfortable with another approach, you may choose an alternative structure.
-* **Alternative Submission**: If you have a different, comparable project or task that showcases your skills, you may submit that instead of creating this task.
-* **Tests**: Core invoice logic must be covered by tests. Choose the testing strategy that best demonstrates the correctness of your solution.
-* **Documentation**: Candidates are encouraged to document their decisions and reasoning in comments or a README file, explaining why specific implementations or structures were chosen.
+## Commands
 
-## Evaluation Criteria
+| Command | Description |
+|---|---|
+| `make setup` | First run and re-run: `.env`, dependencies, containers, app key, migrations |
+| `make up` / `make down` | Start / stop the containers (volumes are kept) |
+| `make sh` / `make tinker` / `make psql` | Shell, Tinker or psql in the containers |
+| `make logs` | Follow the container logs |
+| `make test` | Run the test suite |
+| `make test-filter name=...` / `make coverage` | Run matching tests / the suite with a coverage summary |
+| `make lint` / `make lint-fix` | Check / fix code style (Pint) |
+| `make analyse` | Static analysis (Larastan, PHPStan level max) |
+| `make deptrac` | Module boundary check |
+| `make audit` | Check dependencies for known security advisories |
+| `make check` | Style, static analysis, module boundaries and tests in one go |
+| `make fresh` | Drop all tables, migrate and seed |
 
-We look at the overall shape of the solution, not a checklist. In particular:
-* Architecture, separation of concerns, and clarity of module boundaries.
-* How the solution would work in a larger application with more modules.
-* Testing strategy: what you chose to test and why.
-* How the send/deliver workflow behaves when things do not go as expected: where it can fail and how it recovers.
+`make help` lists every target.
 
-## Note on the Notification Module:
+## Quality gates
 
-The Notification module included in this repository is a minimal, mock integration example. It is intentionally simple and should not be treated as a reference for DDD structure or for the expected invoice design.
+- **Code style:** Pint with the Laravel preset, plus strict types, final classes and class imports.
+- **Static analysis:** Larastan at PHPStan level max, with no baseline.
+- **Module boundaries:** Deptrac. A module may use another module only through that module's `Api` namespace.
+- **Tests:** PHPUnit on PostgreSQL, in a separate `testing` database, so the development data is never touched.
+- **CI:** GitHub Actions runs all of the above plus `composer audit` on pushes to `main` and on pull requests.
 
-## Setup Instructions:
+## Project structure
 
-* Start the project by running `./start.sh`.
-* To access the container environment, use: `docker compose exec app bash`.
+Modules live in `src/Modules/<Module>/` and are layered the same way:
+
+| Layer | Contents |
+|---|---|
+| `Api` | The module's public contract: facade interfaces, data objects, events |
+| `Application` | Use cases |
+| `Domain` | Entities, value objects and business rules |
+| `Infrastructure` | Persistence, external drivers, the module's service provider |
+| `Presentation` | HTTP controllers and routes |
+
+Tests live in `tests/Unit` and `tests/Feature`.
+
+## More
+
+- [`IMPROVEMENTS.md`](IMPROVEMENTS.md): changes made to the original setup, and why.
+- [`AGENTS.md`](AGENTS.md): rules for AI coding agents working in this repository; [`CLAUDE.md`](CLAUDE.md) and `.claude/` add the Claude Code setup (review agents including a DDD reviewer, skills, hooks).
+
+---
+
+This project is built to the requirements in [`TASK.md`](TASK.md), the original task description, kept unchanged.

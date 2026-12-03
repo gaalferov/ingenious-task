@@ -8,6 +8,7 @@ use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Foundation\Testing\WithFaker;
 use Modules\Notifications\Api\Events\WebhookDeliveredEvent;
 use Modules\Notifications\Application\Services\NotificationService;
+use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Ramsey\Uuid\Uuid;
 
@@ -15,7 +16,7 @@ final class NotificationServiceTest extends TestCase
 {
     use WithFaker;
 
-    private Dispatcher $dispatcher;
+    private MockObject&Dispatcher $dispatcher;
 
     private NotificationService $notificationService;
 
@@ -27,7 +28,7 @@ final class NotificationServiceTest extends TestCase
         $this->notificationService = new NotificationService($this->dispatcher);
     }
 
-    public function test_delivered(): void
+    public function testDelivered(): void
     {
         $this->dispatcher->expects($this->once())
             ->method('dispatch')

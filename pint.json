@@ -1,0 +1,22 @@
+{
+    "preset": "laravel",
+    "rules": {
+        "declare_strict_types": true,
+        "final_class": true,
+        "no_unused_imports": true,
+        "global_namespace_import": {
+            "import_classes": true,
+            "import_functions": false,
+            "import_constants": false
+        },
+        "php_unit_method_casing": {
+            "case": "camel_case"
+        }
+    },
+    "exclude": [
+        "bootstrap",
+        "config",
+        "public",
+        "routes"
+    ]
+}

@@ -1,0 +1,40 @@
+# Module boundaries: a module may use another module only through that module's Api namespace.
+# Layers inside a module are not enforced here (the given Notifications module is a mock).
+deptrac:
+  paths:
+    - ./src
+  layers:
+    - name: Notifications_Api
+      collectors:
+        - type: directory
+          value: src/Modules/Notifications/Api/.*
+    - name: Notifications_Internal
+      collectors:
+        - type: bool
+          must:
+            - type: directory
+              value: src/Modules/Notifications/.*
+          must_not:
+            - type: directory
+              value: src/Modules/Notifications/Api/.*
+    - name: Invoices_Api
+      collectors:
+        - type: directory
+          value: src/Modules/Invoices/Api/.*
+    - name: Invoices_Internal
+      collectors:
+        - type: bool
+          must:
+            - type: directory
+              value: src/Modules/Invoices/.*
+          must_not:
+            - type: directory
+              value: src/Modules/Invoices/Api/.*
+  ruleset:
+    Notifications_Api: ~
+    Notifications_Internal:
+      - Notifications_Api
+    Invoices_Api: ~
+    Invoices_Internal:
+      - Invoices_Api
+      - Notifications_Api
