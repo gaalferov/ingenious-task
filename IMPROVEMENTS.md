@@ -1,0 +1,13 @@
+# Improvements
+
+Changes made on top of the original task repository, with a short reason.
+
+## Part 1 - Dev infrastructure (no Invoices code)
+
+- Setup: `make setup` works on a fresh clone and on a re-run (the original `start.sh` built the image before `vendor/` existed and stopped silently on macOS re-runs). PostgreSQL replaces SQLite to match production; tests run on a separate `testing` database.
+- Safer local defaults: no committed `APP_KEY` (generated on setup), ports bound to `127.0.0.1` on non-standard numbers.
+
+## Noticed, intentionally not changed
+
+- `config/auth.php` names `'App\Models\User::class'` as a quoted string; there is no User model, so it has no effect.
+- The Notifications webhook is an unauthenticated `GET`, so anyone can fire `WebhookDeliveredEvent` for any id. The module is a mock and stays as is; the Invoices listener will tolerate unknown ids, repeated events and invoices that are not in `sending`.
