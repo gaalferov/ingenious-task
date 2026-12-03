@@ -9,7 +9,7 @@ Changes made on top of the original task repository, with a short reason.
 - Dependencies updated to close 17 known security advisories in Laravel and Symfony (`make audit` is clean). Dependabot proposes weekly Composer, GitHub Actions and Docker image updates (7-day cooldown, majors left for planned upgrades).
 - Code quality: `declare(strict_types=1)` in all application code (`app`, `src`, `database`, `tests`); framework files (`bootstrap`, `config`, `public`, `routes`, `artisan`) stay as Laravel ships them. The PHP 8.5 `PDO::MYSQL_ATTR_SSL_CA` deprecation in the DB config is fixed (clean test output).
 - Quality gates: Pint, Larastan at PHPStan max level with no baseline, Deptrac so modules talk to each other only through their `Api`, and PHPUnit that fails on deprecations, notices, warnings and risky tests; `make check` runs them all with the tests, and GitHub Actions CI runs the same gates plus `composer audit`, `composer validate` and a gitleaks secret scan of the whole history (actions pinned to commit SHAs, read-only token).
-- AI agent setup: tool-agnostic project rules in `AGENTS.md` (imported by `CLAUDE.md`), plus for Claude Code two read-only review agents, a static-analysis skill and two hooks that only check and never rewrite files.
+- AI agent setup: tool-agnostic project rules in `AGENTS.md` (imported by `CLAUDE.md`), plus for Claude Code three read-only review agents (general flows, conventions, DDD model and boundaries), skills for domain modeling and static-analysis fixes, and two hooks that only check and never rewrite files.
 - Docs: a project README (setup, commands, quality gates, structure); the original task description moved unchanged to `TASK.md`.
 
 ## Noticed, intentionally not changed
