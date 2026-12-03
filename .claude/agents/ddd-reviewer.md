@@ -44,9 +44,10 @@ You DO NOT edit.
   what it cannot see: shared tables, a JOIN or foreign key across modules, reading
   another module's tables, container string ids, Eloquent models crossing modules.
 - **S2 A module owns its wiring.** Its provider binds its ports and registers its
-  listeners; its migrations and routes belong to it. Today the given module's routes
-  are required from `routes/api.php` and migrations sit in `database/migrations` -
-  report that once as a scaling note, not per file.
+  listeners; its migrations and routes belong to it. Invoices loads its routes and
+  migrations from its own provider; the Notifications module's routes are still
+  required from `routes/api.php` and its provider is deferred - report that once as a
+  scaling note, not per file.
 - **S3 Ubiquitous language.** Names come from `TASK.md`: invoice, product line, draft,
   sending, sent-to-client, send, deliver. A technical name or a synonym for a domain
   concept (`updateStatus()`, `Item`, `processInvoice()`) is a finding.
