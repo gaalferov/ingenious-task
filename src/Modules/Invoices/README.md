@@ -14,7 +14,7 @@ Runnable examples: [`Presentation/invoices.http`](Presentation/invoices.http) (P
 ```json
 POST /api/invoices
 Content-Type: application/json
-Idempotency-Key: 6f1c0e2a-3d4b-4c5e-9f60-7a8b9c0d1e2f
+Idempotency-Key: <a new UUID for each new request>
 
 {
   "customer_name": "Jane Doe",
