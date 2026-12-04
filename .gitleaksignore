@@ -1,0 +1,2 @@
+# Example Idempotency-Key (a random UUID) in the Invoices README, flagged as generic-api-key; not a secret, replaced since.
+6729810b46e9e0f15163910932d44cd0cdaf7304:src/Modules/Invoices/README.md:generic-api-key:17

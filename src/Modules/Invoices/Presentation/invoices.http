@@ -1,0 +1,64 @@
+# Invoices API examples for the PhpStorm HTTP client (run `make setup` first).
+# Every POST needs an Idempotency-Key; repeating a request with the same key replays the first answer.
+
+@host = http://localhost:18080
+
+### Create an invoice
+< {% client.global.set("idempotencyKey", $random.uuid); %}
+POST {{host}}/api/invoices
+Content-Type: application/json
+Accept: application/json
+Idempotency-Key: {{idempotencyKey}}
+
+{
+  "customer_name": "Jane Doe",
+  "customer_email": "jane@example.com",
+  "product_lines": [
+    { "product_name": "Hosting", "quantity": 2, "unit_price": 1500 },
+    { "product_name": "Domain", "quantity": 1, "unit_price": 500 }
+  ]
+}
+
+> {% client.global.set("invoiceId", response.body.data.id); %}
+
+### View it
+GET {{host}}/api/invoices/{{invoiceId}}
+Accept: application/json
+
+### Repeat the create with the same key: 201 with Idempotent-Replayed: true, no second invoice
+POST {{host}}/api/invoices
+Content-Type: application/json
+Accept: application/json
+Idempotency-Key: {{idempotencyKey}}
+
+{
+  "customer_name": "Jane Doe",
+  "customer_email": "jane@example.com",
+  "product_lines": [
+    { "product_name": "Hosting", "quantity": 2, "unit_price": 1500 },
+    { "product_name": "Domain", "quantity": 1, "unit_price": 500 }
+  ]
+}
+
+### Create without an Idempotency-Key: 400
+POST {{host}}/api/invoices
+Content-Type: application/json
+Accept: application/json
+
+{ "customer_name": "Jane Doe", "customer_email": "jane@example.com" }
+
+### Invalid input: 422 with field errors
+POST {{host}}/api/invoices
+Content-Type: application/json
+Accept: application/json
+Idempotency-Key: {{$random.uuid}}
+
+{
+  "customer_name": "Jane Doe",
+  "customer_email": "not-an-email",
+  "product_lines": [{ "product_name": "Hosting", "quantity": 0, "unit_price": 1500 }]
+}
+
+### Unknown invoice: 404
+GET {{host}}/api/invoices/{{$random.uuid}}
+Accept: application/json

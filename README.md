@@ -2,7 +2,7 @@
 
 A Laravel 13 / PHP 8.5 modular monolith for creating invoices and sending them to customers through a notification module.
 
-The Notifications module is a mock integration (a dummy driver and a simulated delivery webhook). The Invoices module is in progress.
+The Notifications module is a mock integration (a dummy driver and a simulated delivery webhook). The Invoices module creates and shows invoices; sending them comes next. See [`src/Modules/Invoices/README.md`](src/Modules/Invoices/README.md).
 
 ## Tech stack
 
@@ -75,6 +75,7 @@ Tests live in `tests/Unit` and `tests/Feature`.
 
 ## More
 
+- [`docs/decisions.md`](docs/decisions.md): architecture decisions with the alternatives that were considered.
 - [`IMPROVEMENTS.md`](IMPROVEMENTS.md): changes made to the original setup, and why.
 - [`AGENTS.md`](AGENTS.md): rules for AI coding agents working in this repository; [`CLAUDE.md`](CLAUDE.md) and `.claude/` add the Claude Code setup (review agents including a DDD reviewer, skills, hooks).
 
