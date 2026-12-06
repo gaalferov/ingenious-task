@@ -11,13 +11,10 @@ use Symfony\Component\HttpFoundation\Response;
 
 final readonly class SendInvoiceController
 {
-    /**
-     * 202: the invoice is `sending` and its notification is recorded; the email goes out
-     * asynchronously. The route accepts only a UUID, so InvoiceId::fromString() cannot fail.
-     */
-    public function __invoke(string $invoice, SendInvoice $sendInvoice): JsonResponse
+    /** 202: the invoice is `sending` and its notification is recorded; the email goes out asynchronously. */
+    public function __invoke(InvoiceId $invoiceId, SendInvoice $sendInvoice): JsonResponse
     {
-        return new InvoiceResource($sendInvoice->handle(InvoiceId::fromString($invoice)))
+        return new InvoiceResource($sendInvoice->handle($invoiceId))
             ->response()
             ->setStatusCode(Response::HTTP_ACCEPTED);
     }

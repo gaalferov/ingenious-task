@@ -8,6 +8,7 @@ use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Foundation\Exceptions\Handler;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Modules\Invoices\Application\Ports\InvoiceNotifier;
 use Modules\Invoices\Domain\Exceptions\InvalidInvoiceData;
@@ -15,6 +16,7 @@ use Modules\Invoices\Domain\Exceptions\InvalidStatusTransition;
 use Modules\Invoices\Domain\Exceptions\InvoiceCannotBeSent;
 use Modules\Invoices\Domain\Exceptions\InvoiceNotFound;
 use Modules\Invoices\Domain\InvoiceRepository;
+use Modules\Invoices\Domain\ValueObjects\InvoiceId;
 use Modules\Invoices\Infrastructure\Listeners\MarkInvoiceDeliveredListener;
 use Modules\Invoices\Infrastructure\Notifications\NotificationsInvoiceNotifier;
 use Modules\Invoices\Infrastructure\Persistence\EloquentInvoiceRepository;
@@ -36,10 +38,21 @@ final class InvoicesServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->loadMigrationsFrom(__DIR__.'/../Database/Migrations');
+        $this->bindRouteParameters();
         $this->loadRoutesFrom(__DIR__.'/../../Presentation/routes.php');
         $this->mapDomainExceptions();
 
         Event::listen(WebhookDeliveredEvent::class, MarkInvoiceDeliveredListener::class);
+    }
+
+    /**
+     * `{invoiceId}` reaches the controllers as an InvoiceId. Registered here, not in the routes
+     * file: with `route:cache` the routes file does not run, the provider does. The routes accept
+     * only a UUID (`whereUuid`), so the value object cannot reject the value.
+     */
+    private function bindRouteParameters(): void
+    {
+        Route::bind('invoiceId', static fn (string $value): InvoiceId => InvoiceId::fromString($value));
     }
 
     /**

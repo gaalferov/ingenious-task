@@ -17,6 +17,6 @@ final readonly class CreateInvoiceController
         return new InvoiceResource($invoice)
             ->response()
             ->setStatusCode(Response::HTTP_CREATED)
-            ->header('Location', route('invoices.show', ['invoice' => $invoice->id()->value]));
+            ->header('Location', route('invoices.show', ['invoiceId' => $invoice->id()->value]));
     }
 }

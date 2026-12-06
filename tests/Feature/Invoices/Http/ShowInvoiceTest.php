@@ -13,7 +13,7 @@ final class ShowInvoiceTest extends TestCase
     {
         $id = $this->createInvoice();
 
-        $this->getJson(route('invoices.show', ['invoice' => $id]))
+        $this->getJson(route('invoices.show', ['invoiceId' => $id]))
             ->assertOk()
             ->assertExactJson([
                 'data' => [
@@ -34,7 +34,7 @@ final class ShowInvoiceTest extends TestCase
     {
         $id = Str::uuid7()->toString();
 
-        $this->getJson(route('invoices.show', ['invoice' => $id]))
+        $this->getJson(route('invoices.show', ['invoiceId' => $id]))
             ->assertNotFound()
             ->assertJsonPath('message', "Invoice {$id} not found.");
     }

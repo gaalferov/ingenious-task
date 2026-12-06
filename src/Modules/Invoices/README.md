@@ -7,8 +7,8 @@ Creates invoices, shows them and sends them to the customer. Requirements: [`TAS
 | Method | Path | Answer |
 |---|---|---|
 | `POST` | `/api/invoices` | `201` with `Location` and the invoice; `400` without a UUID `Idempotency-Key`; `422` for invalid input |
-| `GET` | `/api/invoices/{invoice}` | `200` with the invoice; `404` for an unknown or malformed id |
-| `POST` | `/api/invoices/{invoice}/send` | `202` with the invoice in `sending` (the email goes out asynchronously); `409` if it is not a draft; `422` without product lines; `404`; `400` without a UUID `Idempotency-Key` |
+| `GET` | `/api/invoices/{invoiceId}` | `200` with the invoice; `404` for an unknown or malformed id |
+| `POST` | `/api/invoices/{invoiceId}/send` | `202` with the invoice in `sending` (the email goes out asynchronously); `409` if it is not a draft; `422` without product lines; `404`; `400` without a UUID `Idempotency-Key` |
 
 Runnable examples: [`Presentation/invoices.http`](Presentation/invoices.http) (PhpStorm HTTP client).
 
@@ -64,7 +64,7 @@ Layers: `Domain` (no framework, checked by Deptrac), `Application` (`CreateInvoi
 
 ## Sending
 
-`POST /api/invoices/{invoice}/send` runs one transaction that touches PostgreSQL only (D5):
+`POST /api/invoices/{invoiceId}/send` runs one transaction that touches PostgreSQL only (D5):
 
 1. claim the `Idempotency-Key` (D3);
 2. load the invoice with a row lock (`lockForUpdate()`), so a parallel send waits and then gets 409;
@@ -90,7 +90,7 @@ Input is checked twice. The form request gives field-level 422 errors in Laravel
 
 ## Laravel features used
 
-Service provider (bindings, `loadMigrationsFrom`, `loadRoutesFrom`, exception mapping), form request with array rules (`integer:strict`, `email:filter`, `list`), JSON resource, single-action controllers with `whereUuid()` routes, Eloquent records with an enum cast, `HasMany` and `HasUuids` (UUID v7), `DB::transaction`, `Str::uuid7()`, route middleware, `insertOrIgnore`, `MassPrunable` with the scheduler, `lockForUpdate()`, queued jobs configured with attributes (`#[Queue]`, `#[Tries]`, `#[Backoff]`, `#[Timeout]`), `failed_jobs` with `queue:retry` and `queue:prune-failed`, sub-minute scheduling (`everyFiveSeconds()->withoutOverlapping(1)`), the `Encrypter` for outbox payloads. Custom code is limited to the domain (aggregate, value objects, transition table, repository interface), the mapping between records and the aggregate, and the outbox (Laravel has none).
+Service provider (bindings, `loadMigrationsFrom`, `loadRoutesFrom`, exception mapping), form request with array rules (`integer:strict`, `email:filter`, `list`), JSON resource, single-action controllers with `whereUuid()` routes and an explicit route binding of `{invoiceId}` to `InvoiceId` (`Route::bind`), Eloquent records with an enum cast, `HasMany` and `HasUuids` (UUID v7), `DB::transaction`, `Str::uuid7()`, route middleware, `insertOrIgnore`, `MassPrunable` with the scheduler, `lockForUpdate()`, queued jobs configured with attributes (`#[Queue]`, `#[Tries]`, `#[Backoff]`, `#[Timeout]`), `failed_jobs` with `queue:retry` and `queue:prune-failed`, sub-minute scheduling (`everyFiveSeconds()->withoutOverlapping(1)`), the `Encrypter` for outbox payloads. Custom code is limited to the domain (aggregate, value objects, transition table, repository interface), the mapping between records and the aggregate, and the outbox (Laravel has none).
 
 ## Failure modes
 
