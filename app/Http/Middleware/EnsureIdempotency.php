@@ -9,12 +9,17 @@ use Closure;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
 /**
  * Requires an Idempotency-Key header and answers a repeated request with the first
  * response instead of running it again.
+ *
+ * The key must be a UUID, bare or quoted as in the IETF draft's examples, and is compared in
+ * lower case. The project has no authentication, so all clients share one key space per path;
+ * a fixed format rules out trivial keys such as "1" that two clients would both pick.
  *
  * The key row is inserted in the same database transaction as the request's own work, so
  * the key and the work commit together or not at all. A parallel request with the same key
@@ -33,11 +38,11 @@ final readonly class EnsureIdempotency
     /** @param Closure(Request): Response $next */
     public function handle(Request $request, Closure $next): Response
     {
-        $key = $request->header(self::HEADER);
+        $key = $this->key($request);
 
-        if (! is_string($key) || preg_match('/\A[\x21-\x7E]{1,255}\z/', $key) !== 1) {
+        if ($key === null) {
             return new JsonResponse(
-                ['message' => 'The Idempotency-Key header is required: 1 to 255 visible ASCII characters.'],
+                ['message' => 'The Idempotency-Key header is required and must be a UUID.'],
                 Response::HTTP_BAD_REQUEST,
             );
         }
@@ -47,6 +52,20 @@ final readonly class EnsureIdempotency
 
         return $this->claimAndRun($request, $next, $scope, $key, $fingerprint)
             ?? $this->replay($scope, $key, $fingerprint);
+    }
+
+    /** The key as a lower-case UUID without quotes; null when the header is missing or not a UUID. */
+    private function key(Request $request): ?string
+    {
+        $header = $request->header(self::HEADER);
+
+        if (! is_string($header)) {
+            return null;
+        }
+
+        $key = Str::of($header)->unwrap('"')->lower();
+
+        return $key->isUuid() ? $key->value() : null;
     }
 
     /**

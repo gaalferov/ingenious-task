@@ -19,7 +19,7 @@ use Tests\TestCase;
 
 final class EnsureIdempotencyTest extends TestCase
 {
-    private const string MISSING_KEY = 'The Idempotency-Key header is required: 1 to 255 visible ASCII characters.';
+    private const string KEY_REQUIRED = 'The Idempotency-Key header is required and must be a UUID.';
 
     private const string KEY_REUSED = 'This Idempotency-Key was already used with a different request.';
 
@@ -52,7 +52,7 @@ final class EnsureIdempotencyTest extends TestCase
     {
         $this->postJson('/api/test/idempotent', ['name' => 'first'])
             ->assertStatus(400)
-            ->assertExactJson(['message' => self::MISSING_KEY]);
+            ->assertExactJson(['message' => self::KEY_REQUIRED]);
 
         self::assertSame(0, self::$calls);
         self::assertSame(0, IdempotencyKey::query()->count());
@@ -63,7 +63,7 @@ final class EnsureIdempotencyTest extends TestCase
     {
         $this->send('/api/test/idempotent', ['name' => 'first'], $key)
             ->assertStatus(400)
-            ->assertExactJson(['message' => self::MISSING_KEY]);
+            ->assertExactJson(['message' => self::KEY_REQUIRED]);
 
         self::assertSame(0, self::$calls);
     }
@@ -72,9 +72,36 @@ final class EnsureIdempotencyTest extends TestCase
     public static function malformedKeys(): iterable
     {
         yield 'empty' => [''];
-        yield 'longer than 255 characters' => [str_repeat('a', 256)];
-        yield 'contains a space' => ['has space'];
+        yield 'not a UUID' => ['create-invoice-1'];
+        yield 'UUID without dashes' => ['0193b5c27c1a7000800000000000000a'];
+        yield 'UUID with a trailing character' => ['0193b5c2-7c1a-7000-8000-00000000000a1'];
         yield 'not ASCII' => ['ключ'];
+    }
+
+    public function testQuotedKeyIsTheSameKeyAsTheBareOne(): void
+    {
+        $key = (string) Str::uuid();
+
+        $this->send('/api/test/idempotent', ['name' => 'first'], "\"{$key}\"")->assertCreated();
+
+        $this->send('/api/test/idempotent', ['name' => 'first'], $key)
+            ->assertCreated()
+            ->assertHeader('Idempotent-Replayed', 'true');
+
+        self::assertSame([$key], IdempotencyKey::query()->pluck('key')->all());
+    }
+
+    public function testKeyIsComparedInLowerCase(): void
+    {
+        $key = (string) Str::uuid();
+
+        $this->send('/api/test/idempotent', ['name' => 'first'], strtoupper($key))->assertCreated();
+
+        $this->send('/api/test/idempotent', ['name' => 'first'], $key)
+            ->assertCreated()
+            ->assertHeader('Idempotent-Replayed', 'true');
+
+        self::assertSame(1, self::$calls);
     }
 
     public function testRepeatedRequestReplaysTheFirstResponse(): void

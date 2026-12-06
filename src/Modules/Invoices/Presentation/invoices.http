@@ -1,5 +1,5 @@
 # Invoices API examples for the PhpStorm HTTP client (run `make setup` first).
-# Every POST needs an Idempotency-Key; repeating a request with the same key replays the first answer.
+# Every POST needs an Idempotency-Key with a UUID; repeating a request with the same key replays the first answer.
 
 @host = http://localhost:18080
 

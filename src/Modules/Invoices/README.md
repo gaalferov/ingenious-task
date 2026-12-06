@@ -6,7 +6,7 @@ Creates invoices and shows them; sending them to the customer comes next. Requir
 
 | Method | Path | Answer |
 |---|---|---|
-| `POST` | `/api/invoices` | `201` with `Location` and the invoice; `400` without `Idempotency-Key`; `422` for invalid input |
+| `POST` | `/api/invoices` | `201` with `Location` and the invoice; `400` without a UUID `Idempotency-Key`; `422` for invalid input |
 | `GET` | `/api/invoices/{invoice}` | `200` with the invoice; `404` for an unknown or malformed id |
 
 Runnable examples: [`Presentation/invoices.http`](Presentation/invoices.http) (PhpStorm HTTP client).
@@ -43,7 +43,7 @@ Idempotency-Key: <a new UUID for each new request>
 - Quantity and unit price are always positive integers, as the invoice structure says, so a create request with zero or a negative value is rejected with 422. An invalid line therefore cannot exist, and "to be sent, an invoice must contain product lines with positive quantity and unit price" comes down to "at least one line" (the domain checks both). A lenient draft with a zero line could never be sent: nothing edits a draft.
 - Prices are integers in minor units (cents) with no currency, which the task does not mention. Totals are derived from the lines and never stored.
 - A product line takes the product name and unit price from the request, as the invoice structure lists them; the project has no product catalog. Ideally the request would carry a product id from a catalog module (through its `Api`) instead, and the catalog, not the client, would set the name and price. The line would still store them as a snapshot next to the id, because an issued invoice must not change when the catalog does.
-- The API takes and answers JSON only: the create request reads a JSON body (sent with `Content-Type: application/json`) and nothing else, not query string or form fields. Names may not be blank, also in Unicode terms (no-break or zero-width spaces only), and may not contain control characters (a NUL byte would otherwise be cut off by the database driver). Every `POST` needs an `Idempotency-Key` header (D3).
+- The API takes and answers JSON only: the create request reads a JSON body (sent with `Content-Type: application/json`) and nothing else, not query string or form fields. Names may not be blank, also in Unicode terms (no-break or zero-width spaces only), and may not contain control characters (a NUL byte would otherwise be cut off by the database driver). Every `POST` needs an `Idempotency-Key` header with a UUID (D3).
 
 ## Domain model
 
@@ -79,7 +79,7 @@ Service provider (bindings, `loadMigrationsFrom`, `loadRoutesFrom`, exception ma
 | `POST`, double click or retry after a timeout | the first invoice is committed | the retry with the same key gets the first response | no second invoice (D3) |
 | `POST`, two parallel requests with the same key | - | the second waits on the unique index, then replays | one invoice |
 | `POST`, same key with a different request (body or query string) | - | nothing written | 422 |
-| `POST` without `Idempotency-Key` | rejected before the controller | nothing written | 400 |
+| `POST` without a UUID `Idempotency-Key` | rejected before the controller | nothing written | 400 |
 | `GET`, unknown or malformed id | not found / route does not match | - | 404 |
 | A stored row with an unknown status | enum cast fails | - | 500; cannot happen through the aggregate, the only writer |
 

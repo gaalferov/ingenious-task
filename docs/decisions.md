@@ -33,7 +33,7 @@ Sources: [laravel-model-states introduction](https://spatie.be/docs/laravel-mode
 
 **Context.** A double click or a client retry after a timeout must not create a second invoice, and later must not send a second email. Laravel has no built-in idempotency.
 
-**Decision.** Every POST under `/api` requires an `Idempotency-Key` header (1 to 255 visible ASCII characters, otherwise 400), following the IETF draft "The Idempotency-Key HTTP Header Field". The `idempotent` route middleware inserts the key with `insertOrIgnore` (PostgreSQL `ON CONFLICT DO NOTHING`) in the same transaction as the request's work and stores the 2xx response in that row before the commit.
+**Decision.** Every POST under `/api` requires an `Idempotency-Key` header with a UUID (otherwise 400), following the IETF draft "The Idempotency-Key HTTP Header Field". The draft leaves the key's format to the server and recommends a UUID. Requiring one rules out trivial keys such as `1` that two clients would both pick, which matters while all clients share one key space (there is no authentication); it does not prove that a key is random. The key is accepted bare or quoted (the draft's examples quote it) and compared in lower case. The `idempotent` route middleware inserts the key with `insertOrIgnore` (PostgreSQL `ON CONFLICT DO NOTHING`) in the same transaction as the request's work and stores the 2xx response in that row before the commit.
 - A repeat with the same key gets the stored response with `Idempotent-Replayed: true`.
 - The same key with a different request (method, URI with its query string, or body) gets 422.
 - A non-2xx response rolls the transaction back and frees the key.
@@ -42,6 +42,7 @@ Sources: [laravel-model-states introduction](https://spatie.be/docs/laravel-mode
 
 **Alternatives.**
 - Redis with `Cache::lock` and a cached response: less code, but the key and the work do not commit together. A crash after the commit lets a retry create a duplicate, and a Redis restart loses the keys.
+- Any string up to 255 characters, as Stripe accepts: allows ULIDs and keys derived from business data, but trivial keys from different clients collide in the shared key space.
 - An optional header: keyless clients stay unprotected, and there are two code paths.
 - A third-party package: a new runtime dependency for about a hundred lines.
 
@@ -50,6 +51,8 @@ Sources: [laravel-model-states introduction](https://spatie.be/docs/laravel-mode
 - A stored response keeps a copy of the customer's name and email for 24 hours.
 - The scope is method, path and key, because the project has no authentication. With authentication the user id must join the scope and the unique index; otherwise a client that knows another client's key and request body could read that response.
 - The local Docker stack runs no scheduler; production runs `schedule:run` from cron.
+
+Sources: [the IETF draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/), [Stripe idempotent requests](https://docs.stripe.com/api/idempotent_requests).
 
 ## D4. JSON for every `/api` response
 
