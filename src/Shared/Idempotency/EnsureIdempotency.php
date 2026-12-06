@@ -2,9 +2,8 @@
 
 declare(strict_types=1);
 
-namespace App\Http\Middleware;
+namespace Shared\Idempotency;
 
-use App\Models\IdempotencyKey;
 use Closure;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Http\JsonResponse;

@@ -71,7 +71,7 @@ Layers: `Domain` (no framework, checked by Deptrac), `Application` (`CreateInvoi
 3. `Invoice::send()`: `draft -> sending`, at least one product line;
 4. record the `NotifyCustomer` job in the outbox (`outbox_messages`) and answer 202.
 
-`outbox:relay` (scheduled every second) publishes recorded jobs to the Redis queue and marks them published. The queue worker runs `NotifyCustomer` on the `invoices` queue: it reads the invoice and, if it is still `sending`, calls the Notifications module through the `InvoiceNotifier` port (subject `Invoice {id}`, the invoice id as the notification's reference). A notification gets 8 attempts over about 11 hours; after that the job is in `failed_jobs` and an error is logged. Re-run it once the cause is fixed:
+`outbox:relay` (scheduled every five seconds) publishes recorded jobs to the Redis queue and marks them published. The queue worker runs `NotifyCustomer` on the `invoices` queue: it reads the invoice and, if it is still `sending`, calls the Notifications module through the `InvoiceNotifier` port (subject `Invoice {id}`, the invoice id as the notification's reference). A notification gets 8 attempts over about 11 hours; after that the job is in `failed_jobs` and an error is logged. Re-run it once the cause is fixed:
 
 ```bash
 make artisan CMD="queue:failed"
@@ -90,7 +90,7 @@ Input is checked twice. The form request gives field-level 422 errors in Laravel
 
 ## Laravel features used
 
-Service provider (bindings, `loadMigrationsFrom`, `loadRoutesFrom`, exception mapping), form request with array rules (`integer:strict`, `email:filter`, `list`), JSON resource, `apiResource()->only()->whereUuid()->middlewareFor()`, Eloquent records with an enum cast, `HasMany` and `HasUuids` (UUID v7), `DB::transaction`, `Str::uuid7()`, route middleware, `insertOrIgnore`, `MassPrunable` with the scheduler, `lockForUpdate()`, queued jobs configured with attributes (`#[Queue]`, `#[Tries]`, `#[Backoff]`, `#[Timeout]`), `failed_jobs` with `queue:retry` and `queue:prune-failed`, sub-minute scheduling (`everySecond()->withoutOverlapping()`). Custom code is limited to the domain (aggregate, value objects, transition table, repository interface), the mapping between records and the aggregate, and the outbox (Laravel has none).
+Service provider (bindings, `loadMigrationsFrom`, `loadRoutesFrom`, exception mapping), form request with array rules (`integer:strict`, `email:filter`, `list`), JSON resource, single-action controllers with `whereUuid()` routes, Eloquent records with an enum cast, `HasMany` and `HasUuids` (UUID v7), `DB::transaction`, `Str::uuid7()`, route middleware, `insertOrIgnore`, `MassPrunable` with the scheduler, `lockForUpdate()`, queued jobs configured with attributes (`#[Queue]`, `#[Tries]`, `#[Backoff]`, `#[Timeout]`), `failed_jobs` with `queue:retry` and `queue:prune-failed`, sub-minute scheduling (`everyFiveSeconds()->withoutOverlapping(1)`), the `Encrypter` for outbox payloads. Custom code is limited to the domain (aggregate, value objects, transition table, repository interface), the mapping between records and the aggregate, and the outbox (Laravel has none).
 
 ## Failure modes
 
@@ -129,7 +129,7 @@ Service provider (bindings, `loadMigrationsFrom`, `loadRoutesFrom`, exception ma
 - Repository on real PostgreSQL: round trip with lines in order, unknown id, UUID v7 ids.
 - HTTP: create with and without lines, the 422 cases including wrong JSON types, the overflow, view in the task's format, upper-case ids, 404s, JSON without an `Accept` header.
 - Send over HTTP: 202 with one outbox row, 409 for a second send, 422 without lines, 404s, 400 without a key, replay with the same key, and a failing outbox insert that leaves the invoice `draft` and the key free.
-- Outbox and relay: a rolled-back caller leaves no row; the relay publishes in order, skips published rows, keeps a row unpublished when the dispatch fails and keeps rows published before a failure; pruning keeps unpublished rows.
+- Outbox and relay: a rolled-back caller leaves no row; the payload is encrypted and a tampered one is not published; an invalid `--limit` is rejected; the relay publishes in order, skips published rows, keeps a row unpublished when the dispatch fails and keeps rows published before a failure; pruning keeps unpublished rows.
 - The job with a fake port: notifies a `sending` invoice once, skips other statuses and unknown ids, logs the invoice id when it finally fails, runs on the `invoices` queue. The adapter (plain PHPUnit): reference, recipient, subject and the total in major units.
 - Delivery through the real Notifications webhook: `sending -> sent-to-client`, a repeat, an unknown id and a draft (all 204).
 - End to end: create, send, relay (the `sync` queue in tests runs the job through the real Notifications facade with a recording driver), webhook, view shows `sent-to-client`.

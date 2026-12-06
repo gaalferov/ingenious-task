@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Invoices\Http;
 
-use App\Models\OutboxMessage;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Modules\Invoices\Application\Jobs\NotifyCustomer;
+use Shared\Outbox\OutboxMessage;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\TestCase;
 
@@ -25,7 +26,7 @@ final class SendInvoiceTest extends TestCase
 
         $message = OutboxMessage::query()->sole();
         self::assertSame(NotifyCustomer::class, $message->job);
-        self::assertStringContainsString($id, $message->payload);
+        self::assertStringContainsString($id, Crypt::decryptString($message->payload));
         self::assertNull($message->published_at);
     }
 

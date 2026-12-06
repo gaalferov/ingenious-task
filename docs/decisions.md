@@ -68,12 +68,13 @@ Sources: [the IETF draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-id
 
 **Context.** Sending notifies the customer through the Notifications module and moves the invoice to `sending`. The two writes go to different systems: a crash between them loses the email, or sends one for an invoice that never left `draft`. D3 keeps the network out of request transactions, and a broker (Redis now; RabbitMQ, Kafka or SQS later) cannot join a PostgreSQL transaction.
 
-**Decision.** `SendInvoice` runs one transaction that touches PostgreSQL only: it loads the invoice with a row lock (`lockForUpdate()`), calls `send()`, saves the status and records the `NotifyCustomer` job in `outbox_messages` (`App\Outbox\Outbox::add()`); the endpoint answers 202. `outbox:relay`, scheduled every second, publishes unpublished rows oldest first, one per transaction (`FOR UPDATE SKIP LOCKED`, dispatch, mark `published_at`), to the queue on Redis. The worker runs `NotifyCustomer` on the `invoices` queue.
+**Decision.** `SendInvoice` runs one transaction that touches PostgreSQL only: it loads the invoice with a row lock (`lockForUpdate()`), calls `send()`, saves the status and records the `NotifyCustomer` job in `outbox_messages` (`Shared\Outbox\Outbox::add()`); the endpoint answers 202. `outbox:relay`, scheduled every five seconds, publishes unpublished rows oldest first, one per transaction (`FOR UPDATE SKIP LOCKED`, dispatch, mark `published_at`), to the queue on Redis. The worker runs `NotifyCustomer` on the `invoices` queue.
 - Retries are Laravel job attributes: 8 tries over about 11 hours (backoff from 1 minute to 5 hours), a 30-second timeout. After the last try the job is in `failed_jobs` (the dead-letter queue) and `failed()` logs an error with the invoice id; it is re-run by hand with `queue:retry --queue=invoices` once the cause is fixed.
 - The job carries only the invoice id, reads the invoice when it runs and does nothing unless it is still `sending`.
 - The row lock makes a concurrent send wait and then get 409. Checked on the local stack: four parallel sends with different keys gave one 202, three 409 and one outbox row.
 - Redis runs with AOF (`appendonly yes`), so a restart loses at most about a second of published jobs.
-- The relay is scheduled without `withoutOverlapping()`: a run killed mid-way (a container stop) would keep the scheduler's lock in Redis for 24 hours and silently skip every later run, while `SKIP LOCKED` already makes parallel runs safe.
+- The payload is the serialized job encrypted with the app key (Laravel's `Encrypter`, authenticated): the relay unserializes only what this application wrote, so a row changed in the database cannot smuggle in an object, and it allows only the job's own class.
+- The relay runs every five seconds with `withoutOverlapping(1)`: a run is skipped while the previous one is still going, and the lock expires after a minute instead of the default day, so a run killed mid-way (a container stop) stalls the relay for a minute at most. Relays on several servers do not publish a row twice thanks to `SKIP LOCKED`; `onOneServer()` is not used because its lock is per minute, not per run.
 - The local stack runs a `queue` worker and a `scheduler` (relay and pruning). This supersedes two sentences of D3 (follow-up work is recorded in the outbox, not dispatched to the `database` queue; the local stack now runs a scheduler) and D1's mentions of a compare-and-set in the repository: the row lock took its place.
 
 **Alternatives.**
@@ -86,7 +87,7 @@ Sources: [the IETF draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-id
 
 **Consequences.**
 - At least once, never lost: a relay that crashes after the push and before the mark publishes the job again, and a worker that dies after the provider accepted the email sends it again. The notification's reference is the invoice id, so a provider can deduplicate; an inbox table is the next step if it cannot.
-- One more process to watch: unpublished rows older than a few seconds mean the relay is down. A row that cannot be unserialized stops the relay at that row (reported on every run) until it is fixed by hand.
+- One more process to watch: unpublished rows older than a few seconds mean the relay is down. A notification leaves at most about five seconds after the commit. Rotating the app key keeps the old key in `APP_PREVIOUS_KEYS` until the outbox has no unpublished rows. A row that cannot be unserialized stops the relay at that row (reported on every run) until it is fixed by hand.
 - An invoice whose job is lost after publishing (Redis lost data, or the failed job was pruned after 7 days) stays `sending`; a sweep for stuck invoices is the next step.
 - `outbox_messages` and `failed_jobs` are application tables in `database/migrations`, shared by modules like `idempotency_keys`. Published outbox rows and failed jobs are pruned after 7 days.
 
@@ -111,3 +112,19 @@ The webhook answers 204 in all these cases. A database error propagates, the web
 **Consequences.**
 - Through the unauthenticated mock hook anyone can mark a `sending` invoice delivered. A real provider integration verifies the webhook's signature before the event is dispatched; the listener only ever moves an invoice along the allowed transition.
 - A delivery report that arrives before the job has run (forged, or the mock hook called by hand too early) wins: the invoice becomes `sent-to-client`, the job then skips it and no email goes out. A real provider reports delivery only after sending, and its signed webhook closes the forged case.
+
+## D7. Cross-cutting components live in `src/Shared`, not in `app/`
+
+**Context.** The original repository keeps `app/` empty (`app/.gitkeep`) and puts all code in `src/Modules`. Idempotency (Part 2) and the outbox (Part 3) are not modules: they have no domain and serve any module. They were first placed in Laravel's technical folders (`app/Http/Middleware`, `app/Models`, `app/Console/Commands`, `app/Outbox`, `database/migrations`), which scattered each component and hid what belongs together.
+
+**Decision.** Each cross-cutting component is one folder in `src/Shared/<Component>` (namespace `Shared\`, a PSR-4 entry in `composer.json`) with its code, its migrations and its own service provider:
+- `Shared\Idempotency`: the `EnsureIdempotency` middleware, the `IdempotencyKey` model, the migration; its provider registers the `idempotent` alias, the migrations and the daily pruning.
+- `Shared\Outbox`: the `Outbox` service, the `OutboxMessage` model, the `outbox:relay` command, the migration; its provider registers the command, the migrations and the schedule.
+
+`app/` stays empty. `bootstrap/app.php` keeps only the application-wide JSON rule for `/api` (D4); `routes/console.php` keeps only the pruning of Laravel's own `failed_jobs`. Deptrac gives each component a layer: it may use the framework only, and only `Invoices_Application` may use `Shared_Outbox`. The migrations moved with their file names, so nothing runs twice (as in D2).
+
+**Alternatives.**
+- Keep them in `app/`: no autoload change, but against the original layout, and a component's parts sit in four folders.
+- The outbox inside the Invoices module with a module-owned table: the module would own all of it (D2), but the next module that sends something would copy the outbox and the relay; idempotency would still need a shared home.
+
+**Consequences.** A component reads like a small package and can move to its own package later. Modules depend on `Shared` explicitly, through Deptrac rules, never the other way round.

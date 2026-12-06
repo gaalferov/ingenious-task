@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace App\Console\Commands;
+namespace Shared\Outbox;
 
-use App\Models\OutboxMessage;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Bus\Dispatcher;
+use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\ConnectionInterface;
 use Throwable;
@@ -14,13 +14,11 @@ use UnexpectedValueException;
 
 /**
  * Publishes outbox messages to the queue, oldest first, each in its own transaction: the row
- * is locked (SKIP LOCKED, so parallel relays take different rows), its job is dispatched, and
- * the row is marked published. A crash between the dispatch and the commit publishes the job
- * again on the next run: at least once, never lost. A failure stops the run and is reported;
- * the next run starts from the same row.
- *
- * Scheduled every second without `withoutOverlapping()`: a run killed mid-way would keep the
- * scheduler's lock for 24 hours, and SKIP LOCKED already makes parallel runs safe.
+ * is locked (SKIP LOCKED, so parallel relays take different rows), its job is decrypted and
+ * dispatched, and the row is marked published. A crash between the dispatch and the commit
+ * publishes the job again on the next run: at least once, never lost. A failure (the queue is
+ * down, a payload that does not decrypt) stops the run and is reported; the next run starts
+ * from the same row.
  */
 final class RelayOutboxCommand extends Command
 {
@@ -28,14 +26,21 @@ final class RelayOutboxCommand extends Command
 
     protected $description = 'Publish recorded outbox messages to the queue';
 
-    public function handle(ConnectionInterface $db, Dispatcher $dispatcher): int
+    public function handle(ConnectionInterface $db, Dispatcher $dispatcher, Encrypter $encrypter): int
     {
-        $limit = (int) $this->option('limit');
+        $limit = filter_var($this->option('limit'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+
+        if ($limit === false) {
+            $this->error('The --limit option must be a positive integer.');
+
+            return self::INVALID;
+        }
+
         $published = 0;
 
         try {
             for (; $published < $limit; $published++) {
-                if (! $db->transaction(fn (): bool => $this->publishNext($dispatcher))) {
+                if (! $db->transaction(fn (): bool => $this->publishNext($dispatcher, $encrypter))) {
                     break;
                 }
             }
@@ -52,7 +57,7 @@ final class RelayOutboxCommand extends Command
     }
 
     /** False when nothing is left to publish. */
-    private function publishNext(Dispatcher $dispatcher): bool
+    private function publishNext(Dispatcher $dispatcher, Encrypter $encrypter): bool
     {
         $message = OutboxMessage::query()
             ->whereNull('published_at')
@@ -64,15 +69,15 @@ final class RelayOutboxCommand extends Command
             return false;
         }
 
-        $dispatcher->dispatch($this->job($message));
+        $dispatcher->dispatch($this->job($message, $encrypter));
         $message->update(['published_at' => now()]);
 
         return true;
     }
 
-    private function job(OutboxMessage $message): ShouldQueue
+    private function job(OutboxMessage $message, Encrypter $encrypter): ShouldQueue
     {
-        $job = unserialize($message->payload, ['allowed_classes' => [$message->job]]);
+        $job = unserialize($encrypter->decryptString($message->payload), ['allowed_classes' => [$message->job]]);
 
         if (! $job instanceof ShouldQueue) {
             throw new UnexpectedValueException("Outbox message {$message->id} does not hold a queued job of class {$message->job}.");

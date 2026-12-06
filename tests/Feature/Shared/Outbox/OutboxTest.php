@@ -2,12 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Tests\Feature\Outbox;
+namespace Tests\Feature\Shared\Outbox;
 
-use App\Models\OutboxMessage;
-use App\Outbox\Outbox;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
+use Shared\Outbox\Outbox;
+use Shared\Outbox\OutboxMessage;
 use Tests\TestCase;
 
 final class OutboxTest extends TestCase
@@ -20,6 +21,16 @@ final class OutboxTest extends TestCase
 
         self::assertSame(FakeOutboxJob::class, $message->job);
         self::assertNull($message->published_at);
+    }
+
+    public function testPayloadIsEncrypted(): void
+    {
+        $this->app->make(Outbox::class)->add(new FakeOutboxJob('secret value'));
+
+        $payload = OutboxMessage::query()->sole()->payload;
+
+        self::assertStringNotContainsString('secret value', $payload);
+        self::assertStringContainsString('secret value', Crypt::decryptString($payload));
     }
 
     public function testAddIsRolledBackWithTheCallersTransaction(): void

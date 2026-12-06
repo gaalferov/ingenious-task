@@ -2,9 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Tests\Feature\Http\Middleware;
+namespace Tests\Feature\Shared\Idempotency;
 
-use App\Models\IdempotencyKey;
+use Illuminate\Console\Scheduling\Event;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Console\Kernel as ConsoleKernel;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
@@ -14,6 +16,7 @@ use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
+use Shared\Idempotency\IdempotencyKey;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\TestCase;
 
@@ -205,6 +208,20 @@ final class EnsureIdempotencyTest extends TestCase
         self::assertSame(0, Artisan::call('model:prune', ['--model' => [IdempotencyKey::class]]));
 
         self::assertSame(['fresh'], IdempotencyKey::query()->pluck('key')->all());
+    }
+
+    public function testExpiredKeysArePrunedDaily(): void
+    {
+        $this->app->make(ConsoleKernel::class)->bootstrap();
+
+        $prunes = array_values(array_filter(
+            $this->app->make(Schedule::class)->events(),
+            static fn (Event $event): bool => str_contains((string) $event->command, 'model:prune')
+                && str_contains((string) $event->command, 'IdempotencyKey'),
+        ));
+
+        self::assertCount(1, $prunes);
+        self::assertSame('0 0 * * *', $prunes[0]->expression);
     }
 
     /**

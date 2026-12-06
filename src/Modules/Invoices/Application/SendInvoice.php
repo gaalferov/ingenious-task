@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Modules\Invoices\Application;
 
-use App\Outbox\Outbox;
 use Illuminate\Database\ConnectionInterface;
 use Modules\Invoices\Application\Jobs\NotifyCustomer;
 use Modules\Invoices\Domain\Invoice;
 use Modules\Invoices\Domain\InvoiceRepository;
 use Modules\Invoices\Domain\ValueObjects\InvoiceId;
+use Shared\Outbox\Outbox;
 
 /**
  * Moves a draft to `sending` and records the customer notification in the outbox, in one

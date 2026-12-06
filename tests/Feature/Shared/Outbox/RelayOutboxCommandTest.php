@@ -2,10 +2,8 @@
 
 declare(strict_types=1);
 
-namespace Tests\Feature\Outbox;
+namespace Tests\Feature\Shared\Outbox;
 
-use App\Models\OutboxMessage;
-use App\Outbox\Outbox;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Bus\Dispatcher;
@@ -13,7 +11,10 @@ use Illuminate\Contracts\Console\Kernel as ConsoleKernel;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
 use Mockery\MockInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
+use Shared\Outbox\Outbox;
+use Shared\Outbox\OutboxMessage;
 use Tests\TestCase;
 
 final class RelayOutboxCommandTest extends TestCase
@@ -40,7 +41,7 @@ final class RelayOutboxCommandTest extends TestCase
         self::assertStringContainsString('Published 2 outbox message(s).', Artisan::output());
     }
 
-    public function testRelayIsScheduledEverySecondWithoutAnOverlapLock(): void
+    public function testRelayIsScheduledEveryFiveSecondsWithAShortOverlapLock(): void
     {
         $this->app->make(ConsoleKernel::class)->bootstrap();
 
@@ -50,8 +51,41 @@ final class RelayOutboxCommandTest extends TestCase
         ));
 
         self::assertCount(1, $relays);
-        self::assertSame(1, $relays[0]->repeatSeconds);
-        self::assertFalse($relays[0]->withoutOverlapping);
+        self::assertSame(5, $relays[0]->repeatSeconds);
+        self::assertTrue($relays[0]->withoutOverlapping);
+        self::assertSame(1, $relays[0]->expiresAt);
+    }
+
+    public function testTamperedPayloadIsNotPublished(): void
+    {
+        Bus::fake();
+        $this->outbox()->add(new FakeOutboxJob('first'));
+        OutboxMessage::query()->update(['payload' => serialize(new FakeOutboxJob('forged'))]);
+
+        self::assertSame(1, Artisan::call('outbox:relay'));
+
+        Bus::assertNotDispatched(FakeOutboxJob::class);
+        self::assertNull(OutboxMessage::query()->sole()->published_at);
+    }
+
+    #[DataProvider('invalidLimits')]
+    public function testInvalidLimitIsRejected(string $limit): void
+    {
+        Bus::fake();
+        $this->outbox()->add(new FakeOutboxJob('first'));
+
+        self::assertSame(2, Artisan::call('outbox:relay', ['--limit' => $limit]));
+
+        self::assertStringContainsString('positive integer', Artisan::output());
+        Bus::assertNotDispatched(FakeOutboxJob::class);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function invalidLimits(): iterable
+    {
+        yield 'zero' => ['0'];
+        yield 'negative' => ['-5'];
+        yield 'not a number' => ['abc'];
     }
 
     public function testRelaySkipsPublishedMessages(): void
