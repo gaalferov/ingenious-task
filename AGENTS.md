@@ -27,7 +27,10 @@ Everything runs in Docker through `make`; PHP and Composer are not installed on 
 
 - Modules live in `src/Modules/<Module>/` (namespace `Modules\<Module>\`), layered as `Api`, `Application`, `Domain`, `Infrastructure`, `Presentation`.
 - A module uses another module only through that module's `Api` namespace (facade interfaces, data objects, events). `deptrac.yaml` enforces this; `make deptrac` fails otherwise.
-- Each module registers its bindings through its own service provider (listed in `bootstrap/providers.php`); its routes file is required from `routes/api.php`.
+- Each module registers its bindings through its own service provider (listed in `bootstrap/providers.php`). The Notifications routes file is required from `routes/api.php`; Invoices loads its routes and migrations (`src/Modules/Invoices/Infrastructure/Database/Migrations`) from its provider, which is not deferred, and maps its domain exceptions to HTTP there.
+- Invoices layers are enforced by Deptrac: the Domain depends on nothing from `Illuminate\*`; Application uses the Domain; Infrastructure and Presentation use both. Only Infrastructure (adapters) may use another module's `Api`; Application declares the port it needs.
+- Everything under `/api` answers JSON. Every POST under `/api` requires a UUID `Idempotency-Key` (route middleware `idempotent`, attached per route); such a request runs in one database transaction, so it must not call the network. Follow-up work goes to the `database` queue connection inside the use case's own transaction, so the job commits with the data; never dispatch to redis or sync there.
+- Architecture decisions go to `docs/decisions.md` as a new numbered entry (one log, not a file per decision).
 - `src/Modules/Notifications` is a mock integration (dummy driver, simulated delivery webhook). Do not change it; adapt to it from the Invoices side.
 - Database: PostgreSQL. Money is stored and calculated as integers.
 
@@ -46,7 +49,7 @@ Everything runs in Docker through `make`; PHP and Composer are not installed on 
 ## Commits
 
 - Conventional Commits: `<type>(<scope>): <imperative summary>`, types `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `ci`, `style`, `chore`; the scope (`invoices`, `notifications`) is optional.
-- One logical change per commit, each green on `make check`. A mechanical change (lock file, mass formatting) and a change to existing given code get their own commits.
+- One logical change per commit, each green on `make check`. A mechanical change (lock file, mass formatting) and a large change to code that came with the original repository get their own commits; a small adjustment of such code (a rename, a moved file) rides along with the work that needs it.
 - A body only when the reason is not obvious from the summary (send order, idempotency, locking).
 - Fix unpushed work by folding the fix into the commit it corrects, not with a follow-up "fix" commit.
 - Commits carry the author's identity only, no co-author trailers for tools. `main` is protected: changes reach it through pull requests with green checks.
