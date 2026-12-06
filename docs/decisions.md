@@ -91,3 +91,23 @@ Sources: [the IETF draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-id
 - `outbox_messages` and `failed_jobs` are application tables in `database/migrations`, shared by modules like `idempotency_keys`. Published outbox rows and failed jobs are pruned after 7 days.
 
 Sources: [transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html), [Laravel queues: jobs and database transactions, failed jobs](https://laravel.com/docs/13.x/queues).
+
+## D6. A tolerant, synchronous delivery listener
+
+**Context.** The Notifications module dispatches `WebhookDeliveredEvent` from `GET /api/notification/hook/delivered/{reference}` inside that request. Providers repeat webhooks, other modules can send notifications through the same module with their own ids, and the mock hook has no authentication, so anyone who knows an invoice id can call it. The Notifications module is not changed.
+
+**Decision.** `MarkInvoiceDeliveredListener`, a listener in the Invoices Infrastructure layer (it adapts another module's event), is registered in the module's provider and calls the `MarkInvoiceSentToClient` use case. The use case locks the invoice row and:
+- moves `sending -> sent-to-client`;
+- does nothing for an invoice that is `sent-to-client` already (a repeat);
+- logs a warning and does nothing for a `draft` (never sent);
+- throws `InvoiceNotFound` for an unknown id, which the listener catches and logs at debug level: the id belongs to another module's notification.
+
+The webhook answers 204 in all these cases. A database error propagates, the webhook answers 500 and a real provider retries it. The listener runs synchronously: the work is one short database transaction.
+
+**Alternatives.**
+- A queued listener: the webhook answers at once, but delivery then depends on the worker too, and a failure is no longer visible to the provider.
+- Answering an error for a draft or an unknown id: a real provider would retry it for days.
+
+**Consequences.**
+- Through the unauthenticated mock hook anyone can mark a `sending` invoice delivered. A real provider integration verifies the webhook's signature before the event is dispatched; the listener only ever moves an invoice along the allowed transition.
+- A delivery report that arrives before the job has run (forged, or the mock hook called by hand too early) wins: the invoice becomes `sent-to-client`, the job then skips it and no email goes out. A real provider reports delivery only after sending, and its signed webhook closes the forged case.

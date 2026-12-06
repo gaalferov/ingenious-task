@@ -50,6 +50,10 @@ POST {{host}}/api/invoices/{{invoiceId}}/send
 Accept: application/json
 Idempotency-Key: {{$random.uuid}}
 
+### Confirm delivery, as the Dummy provider would: 204, the invoice becomes "sent-to-client"
+# Run it after the worker has sent the email (`make logs` shows NotifyCustomer DONE); an earlier call wins and the email is skipped (D6).
+GET {{host}}/api/notification/hook/delivered/{{invoiceId}}
+
 ### Create without an Idempotency-Key: 400
 POST {{host}}/api/invoices
 Content-Type: application/json

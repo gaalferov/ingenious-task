@@ -7,6 +7,7 @@ namespace Modules\Invoices\Infrastructure\Providers;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Foundation\Exceptions\Handler;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use Modules\Invoices\Application\Ports\InvoiceNotifier;
 use Modules\Invoices\Domain\Exceptions\InvalidInvoiceData;
@@ -14,13 +15,15 @@ use Modules\Invoices\Domain\Exceptions\InvalidStatusTransition;
 use Modules\Invoices\Domain\Exceptions\InvoiceCannotBeSent;
 use Modules\Invoices\Domain\Exceptions\InvoiceNotFound;
 use Modules\Invoices\Domain\InvoiceRepository;
+use Modules\Invoices\Infrastructure\Listeners\MarkInvoiceDeliveredListener;
 use Modules\Invoices\Infrastructure\Notifications\NotificationsInvoiceNotifier;
 use Modules\Invoices\Infrastructure\Persistence\EloquentInvoiceRepository;
+use Modules\Notifications\Api\Events\WebhookDeliveredEvent;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Not deferred on purpose: a deferred provider boots only when one of its services is
- * resolved, so the module's migrations and routes would never be loaded.
+ * resolved, so the module's migrations, routes and delivery listener would never be loaded.
  */
 final class InvoicesServiceProvider extends ServiceProvider
 {
@@ -35,6 +38,8 @@ final class InvoicesServiceProvider extends ServiceProvider
         $this->loadMigrationsFrom(__DIR__.'/../Database/Migrations');
         $this->loadRoutesFrom(__DIR__.'/../../Presentation/routes.php');
         $this->mapDomainExceptions();
+
+        Event::listen(WebhookDeliveredEvent::class, MarkInvoiceDeliveredListener::class);
     }
 
     /**

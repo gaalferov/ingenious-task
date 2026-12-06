@@ -60,7 +60,7 @@ Idempotency-Key: <a new UUID for each new request>
 
 Any other transition throws `InvalidStatusTransition`.
 
-Layers: `Domain` (no framework, checked by Deptrac), `Application` (`CreateInvoice` and `SendInvoice` use cases, the `NotifyCustomer` job, the `InvoiceNotifier` port), `Infrastructure` (Eloquent records, repository, the Notifications adapter, the module's service provider, migrations), `Presentation` (controllers, form request, JSON resource, routes). `Api` is empty until another module needs something from Invoices.
+Layers: `Domain` (no framework, checked by Deptrac), `Application` (`CreateInvoice`, `SendInvoice` and `MarkInvoiceSentToClient` use cases, the `NotifyCustomer` job, the `InvoiceNotifier` port), `Infrastructure` (Eloquent records, repository, the Notifications adapter, the delivery listener, the module's service provider, migrations), `Presentation` (controllers, form request, JSON resource, routes). `Api` is empty until another module needs something from Invoices.
 
 ## Sending
 
@@ -77,6 +77,10 @@ Layers: `Domain` (no framework, checked by Deptrac), `Application` (`CreateInvoi
 make artisan CMD="queue:failed"
 make artisan CMD="queue:retry --queue=invoices"
 ```
+
+## Delivery
+
+The Dummy provider confirms delivery by calling `GET /api/notification/hook/delivered/{invoice id}` (the Notifications module's webhook; locally you call it yourself). The module's listener `MarkInvoiceDeliveredListener` moves a `sending` invoice to `sent-to-client`; a repeat, a `draft` or an id that is not an invoice changes nothing and the webhook still answers 204 (D6).
 
 Locally `make setup` starts a `queue` worker and a `scheduler` next to the app (`make logs` shows them). After a code change, restart the worker with `make artisan CMD="queue:restart"`.
 
@@ -112,6 +116,12 @@ Service provider (bindings, `loadMigrationsFrom`, `loadRoutesFrom`, exception ma
 | worker dies during the call | the job stays reserved | `sending` | retried after `retry_after` (90 s); a duplicate email is possible |
 | Redis loses data | a published job is gone | `sending` | AOF limits the loss to about a second; a sweep for stuck invoices is the next step |
 | the job runs when the invoice is no longer `sending` | - | unchanged | the job does nothing |
+| webhook for an id that is not an invoice | - | - | 204, debug log |
+| webhook repeated | - | `sent-to-client` | 204, nothing changes |
+| webhook for a `draft` | - | `draft` | 204, warning log |
+| webhook, database error | the listener throws | `sending` | 500; the provider retries |
+| webhook never arrives | - | `sending` | a sweep for stuck invoices is the next step |
+| webhook before the job ran (forged, or the mock hook called too early) | the job skips | `sent-to-client`, no email | accepted with the mock: a real provider reports delivery only after sending, through a signed webhook (D6) |
 
 ## Tests
 
@@ -121,12 +131,14 @@ Service provider (bindings, `loadMigrationsFrom`, `loadRoutesFrom`, exception ma
 - Send over HTTP: 202 with one outbox row, 409 for a second send, 422 without lines, 404s, 400 without a key, replay with the same key, and a failing outbox insert that leaves the invoice `draft` and the key free.
 - Outbox and relay: a rolled-back caller leaves no row; the relay publishes in order, skips published rows, keeps a row unpublished when the dispatch fails and keeps rows published before a failure; pruning keeps unpublished rows.
 - The job with a fake port: notifies a `sending` invoice once, skips other statuses and unknown ids, logs the invoice id when it finally fails, runs on the `invoices` queue. The adapter (plain PHPUnit): reference, recipient, subject and the total in major units.
+- Delivery through the real Notifications webhook: `sending -> sent-to-client`, a repeat, an unknown id and a draft (all 204).
+- End to end: create, send, relay (the `sync` queue in tests runs the job through the real Notifications facade with a recording driver), webhook, view shows `sent-to-client`.
 - Idempotency middleware on test routes: missing and malformed keys, replay, different body, failures that free the key, independent paths, pruning. The parallel case relies on PostgreSQL's `ON CONFLICT` wait; one PHPUnit connection cannot block on itself, so it was checked with two database sessions instead.
 
 ## Next steps
 
-- Delivery: a `WebhookDeliveredEvent` listener moves `sending -> sent-to-client`, tolerating unknown ids and repeats.
-- Recovery of an invoice stuck in `sending` (its job lost after publishing, or pruned from `failed_jobs`): a scheduled sweep that records the notification again.
+- Recovery of an invoice stuck in `sending` (its job lost after publishing, pruned from `failed_jobs`, or no delivery webhook): a scheduled sweep that records the notification again after a timeout.
+- A signed delivery webhook once a real provider is used (D6).
 - An inbox (processed message ids) if the provider cannot deduplicate by the reference.
 - A product catalog module: a line is created from a product id and a quantity; the name and unit price come from the catalog and are stored on the line as a snapshot.
 - With authentication: the user id joins the idempotency scope.

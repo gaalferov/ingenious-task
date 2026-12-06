@@ -24,8 +24,9 @@ Changes made on top of the original task repository, with a short reason.
 - Sending records the notification job in an outbox table in the same transaction as the status; a relay publishes it to the Redis queue, so the request never writes to the broker: a notification is not lost between the commit and the queue, and none goes out for a status that did not commit.
 - The local stack runs a queue worker and a scheduler next to the app; Redis keeps its data with AOF.
 - Failed notifications retry with bounded backoff, then wait in `failed_jobs` for a manual `queue:retry`.
+- The delivery webhook moves an invoice to `sent-to-client` through a listener that tolerates repeats, drafts and ids of other modules.
 
 ## Noticed, intentionally not changed
 
 - `config/auth.php` names `'App\Models\User::class'` as a quoted string; there is no User model, so it has no effect.
-- The Notifications webhook is an unauthenticated `GET`, so anyone can fire `WebhookDeliveredEvent` for any id. The module is a mock and stays as is; the Invoices listener will tolerate unknown ids, repeated events and invoices that are not in `sending`.
+- The Notifications webhook is an unauthenticated `GET`, so anyone can fire `WebhookDeliveredEvent` for any id. The module is a mock and stays as is; the Invoices listener tolerates unknown ids, repeated events and invoices that are not in `sending` (D6).
