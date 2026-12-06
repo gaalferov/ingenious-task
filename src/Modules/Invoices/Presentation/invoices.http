@@ -40,6 +40,16 @@ Idempotency-Key: {{idempotencyKey}}
   ]
 }
 
+### Send it: 202, status "sending"; the relay and the queue worker deliver the email
+POST {{host}}/api/invoices/{{invoiceId}}/send
+Accept: application/json
+Idempotency-Key: {{$random.uuid}}
+
+### Send it again with a new key: 409, it is not a draft any more
+POST {{host}}/api/invoices/{{invoiceId}}/send
+Accept: application/json
+Idempotency-Key: {{$random.uuid}}
+
 ### Create without an Idempotency-Key: 400
 POST {{host}}/api/invoices
 Content-Type: application/json

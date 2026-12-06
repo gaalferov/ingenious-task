@@ -29,10 +29,11 @@ Everything runs in Docker through `make`; PHP and Composer are not installed on 
 - A module uses another module only through that module's `Api` namespace (facade interfaces, data objects, events). `deptrac.yaml` enforces this; `make deptrac` fails otherwise.
 - Each module registers its bindings through its own service provider (listed in `bootstrap/providers.php`). The Notifications routes file is required from `routes/api.php`; Invoices loads its routes and migrations (`src/Modules/Invoices/Infrastructure/Database/Migrations`) from its provider, which is not deferred, and maps its domain exceptions to HTTP there.
 - Invoices layers are enforced by Deptrac: the Domain depends on nothing from `Illuminate\*`; Application uses the Domain; Infrastructure and Presentation use both. Only Infrastructure (adapters) may use another module's `Api`; Application declares the port it needs.
-- Everything under `/api` answers JSON. Every POST under `/api` requires a UUID `Idempotency-Key` (route middleware `idempotent`, attached per route); such a request runs in one database transaction, so it must not call the network. Follow-up work goes to the `database` queue connection inside the use case's own transaction, so the job commits with the data; never dispatch to redis or sync there.
+- Everything under `/api` answers JSON. Every POST under `/api` requires a UUID `Idempotency-Key` (route middleware `idempotent`, attached per route); such a request runs in one database transaction, so it must not call the network. Follow-up work is recorded with `App\Outbox\Outbox::add()` inside the use case's own transaction, so it commits with the data; `outbox:relay` publishes it to the Redis queue. Never dispatch a job directly inside such a transaction.
+- The Docker stack runs a `queue` worker and a `scheduler` (`schedule:work`) next to the app. A running worker keeps the old code: after changing a job, run `make artisan CMD="queue:restart"`.
 - Architecture decisions go to `docs/decisions.md` as a new numbered entry (one log, not a file per decision).
 - `src/Modules/Notifications` is a mock integration (dummy driver, simulated delivery webhook). Do not change it; adapt to it from the Invoices side.
-- Database: PostgreSQL. Money is stored and calculated as integers.
+- Database: PostgreSQL. Money is stored and calculated as integers. Ids: UUID v7 for domain entities and anything that leaves the database (API, notification reference); technical tables (`idempotency_keys`, `outbox_messages`, Laravel's `failed_jobs`) keep Laravel's bigint `id()`.
 
 ## Code rules
 

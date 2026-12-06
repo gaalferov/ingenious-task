@@ -1,6 +1,6 @@
 # Invoices module
 
-Creates invoices and shows them; sending them to the customer comes next. Requirements: [`TASK.md`](../../../TASK.md). The decisions behind the design, with the alternatives, are in [`docs/decisions.md`](../../../docs/decisions.md).
+Creates invoices, shows them and sends them to the customer. Requirements: [`TASK.md`](../../../TASK.md). The decisions behind the design, with the alternatives, are in [`docs/decisions.md`](../../../docs/decisions.md).
 
 ## API
 
@@ -8,6 +8,7 @@ Creates invoices and shows them; sending them to the customer comes next. Requir
 |---|---|---|
 | `POST` | `/api/invoices` | `201` with `Location` and the invoice; `400` without a UUID `Idempotency-Key`; `422` for invalid input |
 | `GET` | `/api/invoices/{invoice}` | `200` with the invoice; `404` for an unknown or malformed id |
+| `POST` | `/api/invoices/{invoice}/send` | `202` with the invoice in `sending` (the email goes out asynchronously); `409` if it is not a draft; `422` without product lines; `404`; `400` without a UUID `Idempotency-Key` |
 
 Runnable examples: [`Presentation/invoices.http`](Presentation/invoices.http) (PhpStorm HTTP client).
 
@@ -59,7 +60,25 @@ Idempotency-Key: <a new UUID for each new request>
 
 Any other transition throws `InvalidStatusTransition`.
 
-Layers: `Domain` (no framework, checked by Deptrac), `Application` (`CreateInvoice` use case), `Infrastructure` (Eloquent records, repository, the module's service provider, migrations), `Presentation` (controller, form request, JSON resource, routes). `Api` is empty until another module needs something from Invoices.
+Layers: `Domain` (no framework, checked by Deptrac), `Application` (`CreateInvoice` and `SendInvoice` use cases, the `NotifyCustomer` job, the `InvoiceNotifier` port), `Infrastructure` (Eloquent records, repository, the Notifications adapter, the module's service provider, migrations), `Presentation` (controllers, form request, JSON resource, routes). `Api` is empty until another module needs something from Invoices.
+
+## Sending
+
+`POST /api/invoices/{invoice}/send` runs one transaction that touches PostgreSQL only (D5):
+
+1. claim the `Idempotency-Key` (D3);
+2. load the invoice with a row lock (`lockForUpdate()`), so a parallel send waits and then gets 409;
+3. `Invoice::send()`: `draft -> sending`, at least one product line;
+4. record the `NotifyCustomer` job in the outbox (`outbox_messages`) and answer 202.
+
+`outbox:relay` (scheduled every second) publishes recorded jobs to the Redis queue and marks them published. The queue worker runs `NotifyCustomer` on the `invoices` queue: it reads the invoice and, if it is still `sending`, calls the Notifications module through the `InvoiceNotifier` port (subject `Invoice {id}`, the invoice id as the notification's reference). A notification gets 8 attempts over about 11 hours; after that the job is in `failed_jobs` and an error is logged. Re-run it once the cause is fixed:
+
+```bash
+make artisan CMD="queue:failed"
+make artisan CMD="queue:retry --queue=invoices"
+```
+
+Locally `make setup` starts a `queue` worker and a `scheduler` next to the app (`make logs` shows them). After a code change, restart the worker with `make artisan CMD="queue:restart"`.
 
 ## Validation
 
@@ -67,7 +86,7 @@ Input is checked twice. The form request gives field-level 422 errors in Laravel
 
 ## Laravel features used
 
-Service provider (bindings, `loadMigrationsFrom`, `loadRoutesFrom`, exception mapping), form request with array rules (`integer:strict`, `email:filter`, `list`), JSON resource, `apiResource()->only()->whereUuid()->middlewareFor()`, Eloquent records with an enum cast, `HasMany` and `HasUuids` (UUID v7), `DB::transaction`, `Str::uuid7()`, route middleware, `insertOrIgnore`, `MassPrunable` with the scheduler. Custom code is limited to the domain (aggregate, value objects, transition table, repository interface) and the mapping between records and the aggregate.
+Service provider (bindings, `loadMigrationsFrom`, `loadRoutesFrom`, exception mapping), form request with array rules (`integer:strict`, `email:filter`, `list`), JSON resource, `apiResource()->only()->whereUuid()->middlewareFor()`, Eloquent records with an enum cast, `HasMany` and `HasUuids` (UUID v7), `DB::transaction`, `Str::uuid7()`, route middleware, `insertOrIgnore`, `MassPrunable` with the scheduler, `lockForUpdate()`, queued jobs configured with attributes (`#[Queue]`, `#[Tries]`, `#[Backoff]`, `#[Timeout]`), `failed_jobs` with `queue:retry` and `queue:prune-failed`, sub-minute scheduling (`everySecond()->withoutOverlapping()`). Custom code is limited to the domain (aggregate, value objects, transition table, repository interface), the mapping between records and the aggregate, and the outbox (Laravel has none).
 
 ## Failure modes
 
@@ -82,18 +101,33 @@ Service provider (bindings, `loadMigrationsFrom`, `loadRoutesFrom`, exception ma
 | `POST` without a UUID `Idempotency-Key` | rejected before the controller | nothing written | 400 |
 | `GET`, unknown or malformed id | not found / route does not match | - | 404 |
 | A stored row with an unknown status | enum cast fails | - | 500; cannot happen through the aggregate, the only writer |
+| send, invoice not `draft` / no product lines | domain refuses | unchanged, no outbox row | 409 / 422 |
+| send, database error (also while writing the outbox row) | the transaction rolls back | still `draft`, no outbox row, key free | 500; retry with the same key |
+| send, response lost after the commit | - | `sending`, one outbox row | the same key replays 202 |
+| send, double click with two keys | the second waits on the row lock | `sending`, one outbox row | 409 (four parallel sends on the stack: one 202, three 409) |
+| relay not running, or Redis down | rows stay unpublished | `sending` | published when it is back; each failed run is reported |
+| relay crashes after the push, before marking the row | the row is published again | `sending`, two jobs | at least once: the second job sends again unless delivery came first |
+| worker not running | the job waits in Redis | `sending` | sent when a worker starts |
+| Notifications throws (provider down) | the attempt fails | `sending` | 8 tries over about 11 hours, then `failed_jobs` and an error log; `queue:retry --queue=invoices` by hand |
+| worker dies during the call | the job stays reserved | `sending` | retried after `retry_after` (90 s); a duplicate email is possible |
+| Redis loses data | a published job is gone | `sending` | AOF limits the loss to about a second; a sweep for stuck invoices is the next step |
+| the job runs when the invoice is no longer `sending` | - | unchanged | the job does nothing |
 
 ## Tests
 
 - Domain, plain PHPUnit without the application or a database: the full status table (all nine pairs), value object bounds (0, 1, maximum, maximum + 1, negative, blank, 255 and 256 multibyte characters, bad email), the overflow guard, and the aggregate's transitions.
 - Repository on real PostgreSQL: round trip with lines in order, unknown id, UUID v7 ids.
 - HTTP: create with and without lines, the 422 cases including wrong JSON types, the overflow, view in the task's format, upper-case ids, 404s, JSON without an `Accept` header.
+- Send over HTTP: 202 with one outbox row, 409 for a second send, 422 without lines, 404s, 400 without a key, replay with the same key, and a failing outbox insert that leaves the invoice `draft` and the key free.
+- Outbox and relay: a rolled-back caller leaves no row; the relay publishes in order, skips published rows, keeps a row unpublished when the dispatch fails and keeps rows published before a failure; pruning keeps unpublished rows.
+- The job with a fake port: notifies a `sending` invoice once, skips other statuses and unknown ids, logs the invoice id when it finally fails, runs on the `invoices` queue. The adapter (plain PHPUnit): reference, recipient, subject and the total in major units.
 - Idempotency middleware on test routes: missing and malformed keys, replay, different body, failures that free the key, independent paths, pruning. The parallel case relies on PostgreSQL's `ON CONFLICT` wait; one PHPUnit connection cannot block on itself, so it was checked with two database sessions instead.
 
 ## Next steps
 
-- Send and delivery: `POST /api/invoices/{invoice}/send` with the same `Idempotency-Key` rule; the use case opens one transaction for the atomic `draft -> sending` and a notification job on the `database` queue connection (a transactional outbox), then `202`. A `WebhookDeliveredEvent` listener moves `sending -> sent-to-client`, tolerating unknown ids and repeats.
-- Recovery of an invoice stuck in `sending`.
+- Delivery: a `WebhookDeliveredEvent` listener moves `sending -> sent-to-client`, tolerating unknown ids and repeats.
+- Recovery of an invoice stuck in `sending` (its job lost after publishing, or pruned from `failed_jobs`): a scheduled sweep that records the notification again.
+- An inbox (processed message ids) if the provider cannot deduplicate by the reference.
 - A product catalog module: a line is created from a product id and a quantity; the name and unit price come from the catalog and are stored on the line as a snapshot.
 - With authentication: the user id joins the idempotency scope.
 - A PostgreSQL schema per module and CHECK constraints once there are more writers.

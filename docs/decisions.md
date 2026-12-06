@@ -63,3 +63,31 @@ Sources: [the IETF draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-id
 **Alternatives.** Documenting "send an `Accept` header"; a middleware in the module that forces the header (custom code for a framework feature).
 
 **Consequences.** One application-wide rule in the global bootstrap; the Notifications 404 for an unknown action is JSON too. The create request validates only the JSON body (`validationData()`), so query string and form fields are ignored, and the Idempotency-Key fingerprint covers everything that is read.
+
+## D5. Send through a transactional outbox, published to the Redis queue
+
+**Context.** Sending notifies the customer through the Notifications module and moves the invoice to `sending`. The two writes go to different systems: a crash between them loses the email, or sends one for an invoice that never left `draft`. D3 keeps the network out of request transactions, and a broker (Redis now; RabbitMQ, Kafka or SQS later) cannot join a PostgreSQL transaction.
+
+**Decision.** `SendInvoice` runs one transaction that touches PostgreSQL only: it loads the invoice with a row lock (`lockForUpdate()`), calls `send()`, saves the status and records the `NotifyCustomer` job in `outbox_messages` (`App\Outbox\Outbox::add()`); the endpoint answers 202. `outbox:relay`, scheduled every second, publishes unpublished rows oldest first, one per transaction (`FOR UPDATE SKIP LOCKED`, dispatch, mark `published_at`), to the queue on Redis. The worker runs `NotifyCustomer` on the `invoices` queue.
+- Retries are Laravel job attributes: 8 tries over about 11 hours (backoff from 1 minute to 5 hours), a 30-second timeout. After the last try the job is in `failed_jobs` (the dead-letter queue) and `failed()` logs an error with the invoice id; it is re-run by hand with `queue:retry --queue=invoices` once the cause is fixed.
+- The job carries only the invoice id, reads the invoice when it runs and does nothing unless it is still `sending`.
+- The row lock makes a concurrent send wait and then get 409. Checked on the local stack: four parallel sends with different keys gave one 202, three 409 and one outbox row.
+- Redis runs with AOF (`appendonly yes`), so a restart loses at most about a second of published jobs.
+- The relay is scheduled without `withoutOverlapping()`: a run killed mid-way (a container stop) would keep the scheduler's lock in Redis for 24 hours and silently skip every later run, while `SKIP LOCKED` already makes parallel runs safe.
+- The local stack runs a `queue` worker and a `scheduler` (relay and pruning). This supersedes two sentences of D3 (follow-up work is recorded in the outbox, not dispatched to the `database` queue; the local stack now runs a scheduler) and D1's mentions of a compare-and-set in the repository: the row lock took its place.
+
+**Alternatives.**
+- Queuing the whole send command (asynchronous request-reply: 202 with a `Location` to an operation the client polls): it fits long-running work or absorbing load spikes. Here the command is a database transaction of a few milliseconds, so queuing it would only take away the immediate 409 and 422 answers and add an operation resource to store and poll. Only the slow, unreliable part, the email, is asynchronous. The 202 therefore embeds the invoice in `sending` and carries no `Location`: the client already knows the invoice, and `GET /api/invoices/{invoice}` shows when it reaches `sent-to-client`.
+- The job row on the `database` queue in the same transaction: atomic with no custom code, but the guarantee holds only while the queue lives in the same database; moving the queue to Redis or a broker would quietly turn it into a dual write.
+- `dispatch()->afterCommit()` to Redis: no network inside the transaction, but a crash between the commit and the push loses the notification.
+- Calling the facade inside the request: holds the transaction over the network, and a failure in between leaves the email and the status out of step.
+- An hourly scheduled `queue:retry`: a job that keeps failing would be retried forever (each retry resets the attempts and writes a new `failed_jobs` row), so bounded backoff and a manual retry replace it.
+- A compare-and-set `UPDATE ... WHERE status = 'draft'` instead of the row lock: the same guarantee, but the aggregate would have to carry its previous status.
+
+**Consequences.**
+- At least once, never lost: a relay that crashes after the push and before the mark publishes the job again, and a worker that dies after the provider accepted the email sends it again. The notification's reference is the invoice id, so a provider can deduplicate; an inbox table is the next step if it cannot.
+- One more process to watch: unpublished rows older than a few seconds mean the relay is down. A row that cannot be unserialized stops the relay at that row (reported on every run) until it is fixed by hand.
+- An invoice whose job is lost after publishing (Redis lost data, or the failed job was pruned after 7 days) stays `sending`; a sweep for stuck invoices is the next step.
+- `outbox_messages` and `failed_jobs` are application tables in `database/migrations`, shared by modules like `idempotency_keys`. Published outbox rows and failed jobs are pruned after 7 days.
+
+Sources: [transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html), [Laravel queues: jobs and database transactions, failed jobs](https://laravel.com/docs/13.x/queues).

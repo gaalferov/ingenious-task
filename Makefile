@@ -19,6 +19,7 @@ setup: env-file bootstrap-vendor ## First run and re-run: .env, dependencies, co
 	$(EXEC) composer install --no-interaction
 	@if grep -q '^APP_KEY=$$' .env; then $(EXEC) php artisan key:generate --ansi; fi
 	$(EXEC) php artisan migrate --no-interaction
+	$(EXEC) php artisan queue:restart
 
 # .env is created once and never overwritten; the container user always matches the host user.
 env-file:

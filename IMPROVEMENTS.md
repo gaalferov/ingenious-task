@@ -19,6 +19,12 @@ Changes made on top of the original task repository, with a short reason.
 - API writes require an `Idempotency-Key` header: the key is stored in PostgreSQL in the same transaction as the work, so a double click or a retry after a timeout gets the first answer instead of a duplicate.
 - Everything under `/api` answers JSON whatever the `Accept` header (before, a plain curl got a redirect on a validation error and an HTML 404).
 
+## Part 3 - Sending and delivery
+
+- Sending records the notification job in an outbox table in the same transaction as the status; a relay publishes it to the Redis queue, so the request never writes to the broker: a notification is not lost between the commit and the queue, and none goes out for a status that did not commit.
+- The local stack runs a queue worker and a scheduler next to the app; Redis keeps its data with AOF.
+- Failed notifications retry with bounded backoff, then wait in `failed_jobs` for a manual `queue:retry`.
+
 ## Noticed, intentionally not changed
 
 - `config/auth.php` names `'App\Models\User::class'` as a quoted string; there is no User model, so it has no effect.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Invoices\Infrastructure;
 
+use Illuminate\Support\Facades\DB;
 use Modules\Invoices\Domain\Enums\InvoiceStatus;
 use Modules\Invoices\Domain\Exceptions\InvoiceNotFound;
 use Modules\Invoices\Domain\Invoice;
@@ -71,6 +72,38 @@ final class EloquentInvoiceRepositoryTest extends TestCase
         $this->expectException(InvoiceNotFound::class);
 
         $this->invoices->get(InvoiceId::fromString('0193b5c2-7c1a-7000-8000-00000000000a'));
+    }
+
+    public function testSavePersistsTheNewStatus(): void
+    {
+        $id = $this->invoices->nextIdentity();
+        $this->invoices->add(Invoice::draft($id, $this->customer(), [$this->line('Hosting', 1, 100)]));
+
+        DB::transaction(function () use ($id): void {
+            $invoice = $this->invoices->getForUpdate($id);
+            $invoice->send();
+            $this->invoices->save($invoice);
+        });
+
+        self::assertSame(InvoiceStatus::Sending, $this->invoices->get($id)->status());
+    }
+
+    public function testGetForUpdateReturnsTheInvoiceWithItsLines(): void
+    {
+        $id = $this->invoices->nextIdentity();
+        $this->invoices->add(Invoice::draft($id, $this->customer(), [$this->line('Hosting', 2, 1500)]));
+
+        $loaded = DB::transaction(fn (): Invoice => $this->invoices->getForUpdate($id));
+
+        self::assertSame('jane@example.com', $loaded->customer()->email->value);
+        self::assertSame(3000, $loaded->totalPrice()->amount);
+    }
+
+    public function testGetForUpdateOfUnknownInvoiceThrowsNotFound(): void
+    {
+        $this->expectException(InvoiceNotFound::class);
+
+        DB::transaction(fn (): Invoice => $this->invoices->getForUpdate(InvoiceId::fromString('0193b5c2-7c1a-7000-8000-00000000000a')));
     }
 
     public function testNextIdentityReturnsDistinctUuidV7Values(): void

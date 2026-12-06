@@ -10,6 +10,10 @@ deptrac:
       collectors:
         - type: classNameRegex
           value: '#^Illuminate\\#'
+    - name: Outbox
+      collectors:
+        - type: classNameRegex
+          value: '#^App\\Outbox\\#'
     - name: Notifications_Api
       collectors:
         - type: directory
@@ -53,6 +57,7 @@ deptrac:
     Invoices_Application:
       - Invoices_Domain
       - Invoices_Api
+      - Outbox
       - Framework
     Invoices_Infrastructure:
       - Invoices_Domain

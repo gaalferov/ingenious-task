@@ -8,9 +8,13 @@ use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Foundation\Exceptions\Handler;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\ServiceProvider;
+use Modules\Invoices\Application\Ports\InvoiceNotifier;
 use Modules\Invoices\Domain\Exceptions\InvalidInvoiceData;
+use Modules\Invoices\Domain\Exceptions\InvalidStatusTransition;
+use Modules\Invoices\Domain\Exceptions\InvoiceCannotBeSent;
 use Modules\Invoices\Domain\Exceptions\InvoiceNotFound;
 use Modules\Invoices\Domain\InvoiceRepository;
+use Modules\Invoices\Infrastructure\Notifications\NotificationsInvoiceNotifier;
 use Modules\Invoices\Infrastructure\Persistence\EloquentInvoiceRepository;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -23,6 +27,7 @@ final class InvoicesServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(InvoiceRepository::class, EloquentInvoiceRepository::class);
+        $this->app->bind(InvoiceNotifier::class, NotificationsInvoiceNotifier::class);
     }
 
     public function boot(): void
@@ -44,7 +49,7 @@ final class InvoicesServiceProvider extends ServiceProvider
                 return;
             }
 
-            $handler->dontReport([InvalidInvoiceData::class, InvoiceNotFound::class]);
+            $handler->dontReport([InvalidInvoiceData::class, InvoiceNotFound::class, InvalidStatusTransition::class, InvoiceCannotBeSent::class]);
 
             $handler->renderable(static fn (InvalidInvoiceData $e): JsonResponse => new JsonResponse(
                 ['message' => $e->getMessage()],
@@ -54,6 +59,16 @@ final class InvoicesServiceProvider extends ServiceProvider
             $handler->renderable(static fn (InvoiceNotFound $e): JsonResponse => new JsonResponse(
                 ['message' => $e->getMessage()],
                 Response::HTTP_NOT_FOUND,
+            ));
+
+            $handler->renderable(static fn (InvalidStatusTransition $e): JsonResponse => new JsonResponse(
+                ['message' => $e->getMessage()],
+                Response::HTTP_CONFLICT,
+            ));
+
+            $handler->renderable(static fn (InvoiceCannotBeSent $e): JsonResponse => new JsonResponse(
+                ['message' => $e->getMessage()],
+                Response::HTTP_UNPROCESSABLE_ENTITY,
             ));
         });
     }

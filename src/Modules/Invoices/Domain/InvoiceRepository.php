@@ -16,4 +16,15 @@ interface InvoiceRepository
 
     /** @throws InvoiceNotFound */
     public function get(InvoiceId $id): Invoice;
+
+    /**
+     * Loads the invoice and locks its row until the surrounding transaction ends, so a
+     * concurrent status change waits for this one. Call it inside a transaction.
+     *
+     * @throws InvoiceNotFound
+     */
+    public function getForUpdate(InvoiceId $id): Invoice;
+
+    /** Stores the status of an invoice that exists already; its lines never change. */
+    public function save(Invoice $invoice): void;
 }
