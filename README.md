@@ -49,6 +49,7 @@ Two more containers run on the app image without ports: `queue` (the queue worke
 | `make deptrac` | Module boundary check |
 | `make audit` | Check dependencies for known security advisories |
 | `make check` | Style, static analysis, module boundaries and tests in one go |
+| `make openapi` | Write the OpenAPI description to `docs/openapi.json`; browse and try the API at http://localhost:18080/docs/api |
 | `make fresh` | Drop all tables, migrate and seed |
 
 `make help` lists every target.

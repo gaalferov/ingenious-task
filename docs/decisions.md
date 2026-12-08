@@ -155,3 +155,20 @@ The webhook answers 204 in all these cases. A database error propagates, the web
 - A job class renamed or deleted, like a rotated app key, must stay readable until no row is unpublished or waiting for its redelivery: a row that cannot be unserialized stops the relay (D5).
 
 Sources: [Laravel context and queued jobs](https://laravel.com/docs/13.x/context), [Laravel queue events](https://laravel.com/docs/13.x/queues#job-events).
+
+## D9. The API description is generated from the code
+
+**Context.** A client must know four operations and one strict rule, a UUID `Idempotency-Key` on every POST. A reader should be able to see and try the API without an IDE-specific file.
+
+**Decision.** Scramble, a dev dependency, builds an OpenAPI 3.1 description from the routes, form requests and resources. `make openapi` writes `docs/openapi.json`; the UI with "Try it" runs at `/docs/api` in the local environment only. What the code cannot tell lives in `ApiDocs` classes registered in `config/scramble.php`, not in controllers:
+- `Shared\Idempotency\ApiDocs\IdempotencyKeyHeader` adds the header and the 400 to every route behind the `idempotent` middleware;
+- `InvoiceErrorResponses` gives each domain exception its status and message;
+- `InvoicesOperations` groups the Invoices routes and types `invoiceId` as a UUID.
+
+A controller lists the domain exceptions it lets through with `@throws`.
+
+**Alternatives.**
+- Scramble attributes in controllers (the package's own style): the controllers would know the docs tool and repeat the header and the errors on every endpoint.
+- A hand-written description in a doc-only folder (swagger-php): full control, but every request and response shape is written twice, and only contract tests would catch a drift.
+
+**Consequences.** A new endpoint is described without extra work, and a new idempotent route gets the header by itself. A new domain exception needs one line in `InvoiceErrorResponses`; a test renders every exception listed there and fails if the documented status differs from the real one. `ApiDocumentationTest` also fails when `docs/openapi.json` is stale. The extensions use Scramble's extension API, which can change while Scramble is 0.x. Without dev dependencies Scramble and its routes are absent.

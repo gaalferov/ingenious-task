@@ -9,7 +9,11 @@ use Illuminate\Http\Resources\Json\JsonResource;
 use Modules\Invoices\Domain\Invoice;
 use Modules\Invoices\Domain\ProductLine;
 
-/** The invoice in the format of the task: lines with their totals and the total price. */
+/**
+ * The invoice in the format of the task: lines with their totals and the total price.
+ *
+ * @property-read Invoice $resource
+ */
 final class InvoiceResource extends JsonResource
 {
     public function __construct(
@@ -26,6 +30,7 @@ final class InvoiceResource extends JsonResource
             'status' => $this->invoice->status()->value,
             'customer_name' => $this->invoice->customer()->name->value,
             'customer_email' => $this->invoice->customer()->email->value,
+            /** @var list<array{product_name: string, quantity: int, unit_price: int, total_unit_price: int}> */
             'product_lines' => array_map(
                 static fn (ProductLine $line): array => [
                     'product_name' => $line->productName->value,

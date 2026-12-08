@@ -6,6 +6,9 @@ namespace Modules\Invoices\Application\Actions;
 
 use Illuminate\Database\ConnectionInterface;
 use Modules\Invoices\Application\Jobs\NotifyCustomer;
+use Modules\Invoices\Domain\Exceptions\InvalidStatusTransition;
+use Modules\Invoices\Domain\Exceptions\InvoiceCannotBeSent;
+use Modules\Invoices\Domain\Exceptions\InvoiceNotFound;
 use Modules\Invoices\Domain\Invoice;
 use Modules\Invoices\Domain\InvoiceRepository;
 use Modules\Invoices\Domain\ValueObjects\InvoiceId;
@@ -25,6 +28,11 @@ final readonly class SendInvoiceAction
         private Outbox $outbox,
     ) {}
 
+    /**
+     * @throws InvoiceNotFound
+     * @throws InvalidStatusTransition the invoice is not a draft
+     * @throws InvoiceCannotBeSent the invoice has no product lines
+     */
     public function __invoke(InvoiceId $id): Invoice
     {
         return $this->db->transaction(function () use ($id): Invoice {

@@ -9,7 +9,7 @@ EXEC := $(COMPOSE) exec -T -u sail app
 HOST_UID := $(shell id -u)
 HOST_GID := $(shell id -g)
 
-.PHONY: help setup env-file bootstrap-vendor up down sh artisan composer migrate fresh test audit lint lint-fix analyse deptrac ide-helper check logs psql tinker test-filter coverage
+.PHONY: help setup env-file bootstrap-vendor up down sh artisan composer migrate fresh test audit lint lint-fix analyse deptrac ide-helper openapi check logs psql tinker test-filter coverage
 
 help: ## List the available targets
 	@grep -hE '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -85,6 +85,9 @@ analyse: ## Run static analysis (Larastan, PHPStan level max)
 
 deptrac: ## Check module boundaries: modules talk to each other only through their Api
 	$(EXEC) vendor/bin/deptrac analyse --config-file=deptrac.yaml --no-progress
+
+openapi: ## Write the OpenAPI description to docs/openapi.json (UI at /docs/api while the stack runs)
+	$(EXEC) php artisan scramble:export --path=docs/openapi.json
 
 ide-helper: ## Generate IDE helper files (gitignored)
 	$(EXEC) php artisan ide-helper:generate

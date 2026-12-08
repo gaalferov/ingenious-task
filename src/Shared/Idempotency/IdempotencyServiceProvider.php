@@ -14,7 +14,7 @@ final class IdempotencyServiceProvider extends ServiceProvider
     public function boot(Router $router): void
     {
         $this->loadMigrationsFrom(__DIR__.'/Database/Migrations');
-        $router->aliasMiddleware('idempotent', EnsureIdempotency::class);
+        $router->aliasMiddleware(EnsureIdempotency::ALIAS, EnsureIdempotency::class);
 
         $this->callAfterResolving(Schedule::class, static function (Schedule $schedule): void {
             $schedule->command('model:prune', ['--model' => [IdempotencyKey::class]])->daily();

@@ -11,6 +11,7 @@
     },
     "require-dev": {
         "barryvdh/laravel-ide-helper": "^3.8",
+        "dedoc/scramble": "^0.13.55",
         "deptrac/deptrac": "^4.7",
         "fakerphp/faker": "^1.24",
         "larastan/larastan": "^3.15",
