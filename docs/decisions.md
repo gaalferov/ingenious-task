@@ -11,6 +11,7 @@ Architecture decisions of this repository, oldest first. Each entry gives the co
 - [D7](#d7-cross-cutting-components-live-in-srcshared-not-in-app) Cross-cutting code lives in `src/Shared/<Component>`; `app/` stays empty.
 - [D8](#d8-the-outbox-redelivers-once-a-job-the-worker-never-handled) The outbox publishes again, once, a job the worker never handled.
 - [D9](#d9-the-api-description-is-generated-from-the-code) The OpenAPI description is generated from the code; what the code cannot tell lives in `ApiDocs` classes.
+- [D10](#d10-an-hourly-report-of-invoices-stuck-in-sending) Invoices `sending` for more than a day are logged every hour.
 
 ## D1. A framework-free `Invoice` aggregate with an enum transition table
 
@@ -79,7 +80,7 @@ Sources: [the IETF draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-id
 **Context.** Sending notifies the customer through the Notifications module and moves the invoice to `sending`. The two writes go to different systems: a crash between them loses the email, or sends one for an invoice that never left `draft`. D3 keeps the network out of request transactions, and a broker (Redis now; RabbitMQ, Kafka or SQS later) cannot join a PostgreSQL transaction.
 
 **Decision.** `SendInvoiceAction` runs one transaction that touches PostgreSQL only: it loads the invoice with a row lock (`lockForUpdate()`), calls `send()`, saves the status and records the `NotifyCustomer` job in `outbox_messages` (`Shared\Outbox\Outbox::add()`); the endpoint answers 202. `outbox:relay`, scheduled every five seconds, publishes unpublished rows oldest first, one per transaction (`FOR UPDATE SKIP LOCKED`, dispatch, mark `published_at`), to the queue on Redis. The worker runs `NotifyCustomer` on the `invoices` queue.
-- Retries are Laravel job attributes: 8 tries over about 11 hours (backoff from 1 minute to 5 hours), a 30-second timeout. After the last try the job is in `failed_jobs` (the dead-letter queue) and `failed()` logs an error with the invoice id; it is re-run by hand with `queue:retry --queue=invoices` once the cause is fixed.
+- Retries are Laravel job attributes: 8 tries over about 11.4 hours (backoff from 1 minute to 5 hours), a 30-second timeout. After the last try the job is in `failed_jobs` (the dead-letter queue) and `failed()` logs an error with the invoice id; it is re-run by hand with `queue:retry --queue=invoices` once the cause is fixed.
 - The job carries only the invoice id, reads the invoice when it runs and does nothing unless it is still `sending`.
 - The row lock makes a concurrent send wait and then get 409. Checked on the local stack: four parallel sends with different keys gave one 202, three 409 and one outbox row.
 - Redis runs with AOF (`appendonly yes`), so a restart loses at most about a second of published jobs.
@@ -141,7 +142,7 @@ The webhook answers 204 in all these cases. A database error propagates, the web
 
 ## D8. The outbox redelivers, once, a job the worker never handled
 
-**Context.** After D5 the outbox knows that a job was published, not that it ran. A job lost in Redis after publishing leaves its invoice `sending` unnoticed. Two other cases leave an invoice `sending` with nothing reporting it, accepted for now: a failed job nobody retried within the 7 days `failed_jobs` keeps it, and a delivery the provider never confirms. An alert on invoices `sending` for longer than a day would close both; it belongs to the Invoices module.
+**Context.** After D5 the outbox knows that a job was published, not that it ran. A job lost in Redis after publishing leaves its invoice `sending` unnoticed. Two other cases leave an invoice `sending` with nothing reporting it, accepted for now: a failed job nobody retried within the 7 days `failed_jobs` keeps it, and a delivery the provider never confirms. An alert on invoices `sending` for longer than a day would close both; it belongs to the Invoices module (D10 adds it).
 
 **Decision.**
 - `outbox_messages` gets `handled_at`, set when the worker is done with the job: it succeeded (`JobProcessed`) or failed for good (`JobFailed`, the job is in `failed_jobs`). It gets `redeliveries` too, a counter.
@@ -160,7 +161,7 @@ The webhook answers 204 in all these cases. A database error propagates, the web
 **Consequences.**
 - A worker down, or a backlog, for more than 24 hours: the job is still in the queue and one more copy is published, so the customer can get two emails, never more. At least once, as in D5; the reference is the invoice id.
 - The mark fails after the job ran (the database is down at that moment): the row is published once more after 24 hours; a second email is possible. The error is reported.
-- A row not handled after its redelivery needs a person: reset its `published_at` and `redeliveries` once the cause is fixed. It is reported every hour until then, or until it is pruned 7 days after the redelivery; after that nothing reports it.
+- A row not handled after its redelivery needs a person: reset its `published_at` and `redeliveries` once the cause is fixed. It is reported every hour until then, or until it is pruned 7 days after the redelivery; after that the invoice is still reported (D10).
 - Deploying: put the new code in place and restart the worker and the scheduler (`queue:restart` does not restart `schedule:work`), then migrate. Migrating first would leave every row published before the old worker stops unmarked, and redeliver it a day later. Until the columns exist the listener reports its error, the job is unaffected, and `outbox:redeliver` and the pruning fail harmlessly.
 - A job class renamed or deleted, like a rotated app key, must stay readable until no row is unpublished or waiting for its redelivery: a row that cannot be unserialized stops the relay (D5).
 
@@ -182,3 +183,16 @@ A controller lists the domain exceptions it lets through with `@throws`.
 - A hand-written description in a doc-only folder (swagger-php): full control, but every request and response shape is written twice, and only contract tests would catch a drift.
 
 **Consequences.** A new endpoint is described without extra work, and a new idempotent route gets the header by itself. A new domain exception needs one line in `InvoiceErrorResponses`; a test renders every exception listed there and fails if the documented status differs from the real one. `ApiDocumentationTest` also fails when `docs/openapi.json` is stale. The extensions use Scramble's extension API, which can change while Scramble is 0.x. Without dev dependencies Scramble and its routes are absent.
+
+## D10. An hourly report of invoices stuck in `sending`
+
+**Context.** After D8 two cases still leave an invoice `sending` with nothing reporting it: a failed job nobody retried within the 7 days `failed_jobs` keeps it, and a delivery the provider never confirms. Support had no way to find such an invoice.
+
+**Decision.** `invoices:report-stuck`, hourly, logs one error with the ids of invoices that have been `sending` for more than 24 hours (`--after`). The time an invoice entered `sending` is its `updated_at`: the status is the only column that changes after creation. The command lives in the module's Infrastructure and the module's provider schedules it.
+
+**Alternatives.**
+- A `sending_at` column: explicit, but a migration and a second timestamp for the same fact while the status is the only column that changes.
+- A `failed` status: the client would see the outcome, but it adds a state and transitions the task does not have.
+- Sending again automatically: the email may have gone out already, and D8 already republishes a lost job once.
+
+**Consequences.** A stuck invoice is reported every hour until someone retries its job or the delivery is confirmed. A job still inside its retry window (about 11.4 hours) is never reported. If another column of `invoices` starts to change, `updated_at` no longer means "entered `sending`", and a `sending_at` column takes its place.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Invoices\Infrastructure\Providers;
 
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Foundation\Exceptions\Handler;
 use Illuminate\Http\JsonResponse;
@@ -17,6 +18,7 @@ use Modules\Invoices\Domain\Exceptions\InvoiceCannotBeSent;
 use Modules\Invoices\Domain\Exceptions\InvoiceNotFound;
 use Modules\Invoices\Domain\InvoiceRepository;
 use Modules\Invoices\Domain\ValueObjects\InvoiceId;
+use Modules\Invoices\Infrastructure\Console\ReportStuckInvoicesCommand;
 use Modules\Invoices\Infrastructure\Listeners\MarkInvoiceDeliveredListener;
 use Modules\Invoices\Infrastructure\Notifications\NotificationsInvoiceNotifier;
 use Modules\Invoices\Infrastructure\Persistence\EloquentInvoiceRepository;
@@ -43,6 +45,13 @@ final class InvoicesServiceProvider extends ServiceProvider
         $this->mapDomainExceptions();
 
         Event::listen(WebhookDeliveredEvent::class, MarkInvoiceDeliveredListener::class);
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([ReportStuckInvoicesCommand::class]);
+            $this->callAfterResolving(Schedule::class, static function (Schedule $schedule): void {
+                $schedule->command('invoices:report-stuck')->hourly();
+            });
+        }
     }
 
     /**
