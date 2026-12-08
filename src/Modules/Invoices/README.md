@@ -10,8 +10,6 @@ Creates invoices, shows them and sends them to the customer. Requirements: [`TAS
 | `GET` | `/api/invoices/{invoiceId}` | `200` with the invoice; `404` for an unknown or malformed id |
 | `POST` | `/api/invoices/{invoiceId}/send` | `202` with the invoice in `sending` (the email goes out asynchronously); `409` if it is not a draft; `422` without product lines; `404`; `400` without a UUID `Idempotency-Key` |
 
-Runnable examples: [`Presentation/invoices.http`](Presentation/invoices.http) (PhpStorm HTTP client).
-
 ```json
 POST /api/invoices
 Content-Type: application/json
