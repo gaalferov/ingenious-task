@@ -22,6 +22,8 @@ Changes made on top of the original task repository, with a short reason. The de
 
 - A job lost in the queue is published again once; one still not handled is reported every hour (D8).
 - An OpenAPI description generated from the code, with a local UI to try the API at `/docs/api` (D9).
+- Invoices `sending` for more than a day are logged every hour (D10).
+- The Domain may use only PHP and `ramsey/uuid`: Deptrac checks the classes, a test checks the function calls.
 
 ## Noticed, intentionally not changed
 

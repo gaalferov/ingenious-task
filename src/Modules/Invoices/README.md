@@ -69,7 +69,7 @@ Layers: `Domain` (no framework, checked by Deptrac), `Application` (use cases as
 3. `Invoice::send()`: `draft -> sending`, at least one product line;
 4. record the `NotifyCustomer` job in the outbox (`outbox_messages`) and answer 202.
 
-`outbox:relay` (scheduled every five seconds) publishes recorded jobs to the Redis queue and marks them published. The queue worker runs `NotifyCustomer` on the `invoices` queue: it reads the invoice and, if it is still `sending`, calls the Notifications module through the `InvoiceNotifier` port (subject `Invoice {id}`, the invoice id as the notification's reference). A notification gets 8 attempts over about 11 hours; after that the job is in `failed_jobs` and an error is logged. Re-run it once the cause is fixed:
+`outbox:relay` (scheduled every five seconds) publishes recorded jobs to the Redis queue and marks them published. The queue worker runs `NotifyCustomer` on the `invoices` queue: it reads the invoice and, if it is still `sending`, calls the Notifications module through the `InvoiceNotifier` port (subject `Invoice {id}`, the invoice id as the notification's reference). A notification gets 8 attempts over about 11.4 hours; after that the job is in `failed_jobs` and an error is logged. Re-run it once the cause is fixed:
 
 ```bash
 make artisan CMD="queue:failed"
@@ -110,19 +110,19 @@ Service provider (bindings, `loadMigrationsFrom`, `loadRoutesFrom`, exception ma
 | relay not running, or Redis down | rows stay unpublished | `sending` | published when it is back; each failed run is reported |
 | relay crashes after the push, before marking the row | the row is published again | `sending`, two jobs | at least once: the second job sends again unless delivery came first |
 | worker not running | the job waits in Redis | `sending` | sent when a worker starts |
-| Notifications throws (provider down) | the attempt fails | `sending` | 8 tries over about 11 hours, then `failed_jobs` and an error log; `queue:retry --queue=invoices` by hand |
+| Notifications throws (provider down) | the attempt fails | `sending` | 8 tries over about 11.4 hours, then `failed_jobs` and an error log; `queue:retry --queue=invoices` by hand |
 | worker dies during the call | the job stays reserved | `sending` | retried after `retry_after` (90 s); a duplicate email is possible |
 | Redis loses data | a published job is gone | `sending` | AOF limits the loss to about a second; `outbox:redeliver` publishes it again once after 24 h (D8) |
 | a job still in the queue 24 h after publishing (worker down, or a provider outage stretching its retries) | the job waits in Redis | `sending` | one more copy is published: at most two emails (D8) |
 | the mark after the job fails (database down at that moment) | the job ran, the row stays unhandled | `sending` | published once more after 24 h, a second email is possible; the error is reported (D8) |
-| still not handled after the redelivery | not sent again | `sending` | an error log with the outbox ids every hour until a person resets the row, or until it is pruned 7 days after the redelivery; then nothing reports it (D8) |
-| failed job pruned from `failed_jobs` after 7 days without a retry | - | `sending` | nothing reports it; accepted: an operator retries failed jobs (D8) |
+| still not handled after the redelivery | not sent again | `sending` | an error log with the outbox ids every hour until a person resets the row, or until it is pruned 7 days after the redelivery; the invoice stays on the hourly stuck report (D8, D10) |
+| failed job never retried (`queue:retry`) | - | `sending` | `invoices:report-stuck` logs it every hour once it is 24 hours in `sending` (D10) |
 | the job runs when the invoice is no longer `sending` | - | unchanged | the job does nothing |
 | webhook for an id that is not an invoice | - | - | 204, debug log |
 | webhook repeated | - | `sent-to-client` | 204, nothing changes |
 | webhook for a `draft` | - | `draft` | 204, warning log |
 | webhook, database error | the listener throws | `sending` | 500; the provider retries |
-| delivery never confirmed (the mock sends no webhook by itself; a provider gives up) | - | `sending` | nothing reports it; accepted for now (D8) |
+| delivery never confirmed (the mock sends no webhook by itself; a provider gives up) | - | `sending` | logged every hour once it is 24 hours in `sending` (D10) |
 | webhook before the job ran (forged, or the mock hook called too early) | the job skips | `sent-to-client`, no email | accepted with the mock: a real provider reports delivery only after sending, through a signed webhook (D6) |
 
 ## Tests
@@ -132,17 +132,17 @@ Each rule is tested where it lives, with the cheapest setup that can still fail:
 | Level | What | Why there |
 |---|---|---|
 | Domain, plain PHPUnit | all nine status pairs, value object bounds (0, 1, maximum, maximum + 1, 255 and 256 multibyte characters), the total overflow | the rules have no framework, so a test needs no application or database |
-| Repository, idempotency, outbox on real PostgreSQL | round trip, the row lock on send (a second session times out), `ON CONFLICT`, `SKIP LOCKED`, savepoints, relay failures, redelivery and pruning | these guarantees are database behaviour; a mock would only test the mock |
+| Repository, idempotency, outbox on real PostgreSQL | round trip, the row lock (a second session times out, and both status changes take it), the stuck-invoice report, `ON CONFLICT`, `SKIP LOCKED`, savepoints, relay failures, redelivery and pruning | these guarantees are database behaviour; a mock would only test the mock |
 | HTTP | every answer in the API table, replay with the same key, a failing outbox insert that leaves the invoice `draft`, the webhook's 500 on a database error | the contract a client and the provider see |
-| Job and adapter | against a fake port: skips, the failure log, the queue; the whole retry window (41,100 s) ends before `outbox:redeliver` publishes again | the job's decisions without a network |
+| Job and adapter | against a fake port: skips, the failure log, the queue; the whole retry window (41,100 s, about 11.4 hours) ends before `outbox:redeliver` publishes again | the job's decisions without a network |
 | End to end | create, send, relay, the real Notifications facade, the webhook, `sent-to-client` | one test that the pieces fit |
+| Architecture | Deptrac lets the Domain use only PHP and `ramsey/uuid`; a test checks that every function the Domain calls is PHP's own | Deptrac sees classes, not calls to global helpers such as `now()` |
 | API description | `docs/openapi.json` matches the code; documented error statuses are the rendered ones | the description cannot drift |
 
 Guard tests that passed before their code existed were checked by mutation: the code was broken on purpose and the test had to fail. Four parallel sends were also run on the stack (one 202, three 409).
 
 ## Next steps
 
-- An alert on invoices that stay `sending` for longer than a day: it would report a failed job nobody retried within 7 days and a delivery the provider never confirmed, the two cases nothing reports today (D8). It needs the time an invoice entered `sending`.
 - A signed delivery webhook once a real provider is used (D6).
 - An inbox (processed message ids) if the provider cannot deduplicate by the reference.
 - A product catalog module: a line is created from a product id and a quantity; the name and unit price come from the catalog and are stored on the line as a snapshot.

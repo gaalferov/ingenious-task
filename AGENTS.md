@@ -27,7 +27,7 @@ Everything runs in Docker through `make`; PHP and Composer are not installed on 
 ## Architecture
 
 - Modules live in `src/Modules/<Module>/` (`Modules\<Module>\`), layered as `Api`, `Application`, `Domain`, `Infrastructure`, `Presentation`. Cross-cutting components live in `src/Shared/<Component>/` (`Shared\`), each with its code, migrations and own provider; `app/` stays empty (D7).
-- Boundaries (Deptrac, `make deptrac`): a module uses another only through its `Api`. In Invoices the Domain uses nothing from `Illuminate\*`, Application owns the ports, only Infrastructure adapters use another module's `Api`, and only Application may use `Shared\Outbox`.
+- Boundaries (Deptrac, `make deptrac`): a module uses another only through its `Api`. In Invoices the Domain uses only PHP and `ramsey/uuid` (Deptrac checks classes, `DomainCallsOnlyPhpFunctionsTest` checks function calls), Application owns the ports, only Infrastructure adapters use another module's `Api`, and only Application may use `Shared\Outbox`.
 - Each module wires itself in its own provider; Invoices (not deferred) loads its routes and migrations there and maps its domain exceptions to HTTP.
 - Everything under `/api` answers JSON. Every POST needs a UUID `Idempotency-Key` (middleware `idempotent`) and runs in one database transaction, so it must not call the network: follow-up work goes through `Shared\Outbox\Outbox::add()` in the use case's transaction (D5, D8). Never dispatch a job directly there.
 - The stack runs a `queue` worker and a `scheduler` next to the app. A running worker keeps the old code: after changing a job, run `make artisan CMD="queue:restart"`.

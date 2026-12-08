@@ -1,6 +1,7 @@
 # Module boundaries: a module may use another module only through that module's Api namespace.
 # Inside Invoices the layers are enforced too: the Domain may not depend on the framework,
 # and only Infrastructure (adapters) may speak another module's Api; Application owns ports.
+# The Domain is an allow-list: PHP itself and ramsey/uuid, nothing else from vendor/.
 # The Notifications module is a mock, so only its Api / internals split is checked.
 deptrac:
   paths:
@@ -10,71 +11,56 @@ deptrac:
       collectors:
         - type: classNameRegex
           value: '#^Illuminate\\#'
-    - name: Shared_Outbox
+    # ramsey/uuid, the one library the Domain may use.
+    - name: Uuid
       collectors:
-        - type: directory
-          value: src/Shared/Outbox/.*
-    - name: Shared_Idempotency
+        - type: classNameRegex
+          value: '#^Ramsey\\Uuid\\#'
+    # Every other namespaced library (Symfony, Carbon, Scramble, ...). PHP's own classes have no
+    # namespace and stay outside, so the Domain can use them.
+    - name: Vendor
       collectors:
-        - type: directory
-          value: src/Shared/Idempotency/.*
-    - name: Notifications_Api
-      collectors:
-        - type: directory
-          value: src/Modules/Notifications/Api/.*
-    - name: Notifications_Internal
-      collectors:
-        - type: bool
-          must:
-            - type: directory
-              value: src/Modules/Notifications/.*
-          must_not:
-            - type: directory
-              value: src/Modules/Notifications/Api/.*
-    - name: Invoices_Api
-      collectors:
-        - type: directory
-          value: src/Modules/Invoices/Api/.*
-    - name: Invoices_Domain
-      collectors:
-        - type: directory
-          value: src/Modules/Invoices/Domain/.*
-    - name: Invoices_Application
-      collectors:
-        - type: directory
-          value: src/Modules/Invoices/Application/.*
-    - name: Invoices_Infrastructure
-      collectors:
-        - type: directory
-          value: src/Modules/Invoices/Infrastructure/.*
-    - name: Invoices_Presentation
-      collectors:
-        - type: directory
-          value: src/Modules/Invoices/Presentation/.*
+        - type: classNameRegex
+          value: '#^(?!(Modules|Shared|Illuminate|Ramsey)\\)[A-Za-z_][A-Za-z0-9_]*\\#'
   ruleset:
     Shared_Outbox:
       - Framework
+      - Uuid
+      - Vendor
     Shared_Idempotency:
       - Framework
-    Notifications_Api: ~
+      - Uuid
+      - Vendor
+    Notifications_Api:
+      - Uuid
+      - Vendor
     Notifications_Internal:
       - Notifications_Api
       - Framework
+      - Uuid
+      - Vendor
     Invoices_Api: ~
-    Invoices_Domain: ~
+    Invoices_Domain:
+      - Uuid
     Invoices_Application:
       - Invoices_Domain
       - Invoices_Api
       - Shared_Outbox
       - Framework
+      - Uuid
+      - Vendor
     Invoices_Infrastructure:
       - Invoices_Domain
       - Invoices_Application
       - Invoices_Api
       - Notifications_Api
       - Framework
+      - Uuid
+      - Vendor
     Invoices_Presentation:
       - Invoices_Application
       - Invoices_Domain
       - Invoices_Api
       - Framework
+      - Uuid
+      - Vendor
