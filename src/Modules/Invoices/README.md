@@ -141,6 +141,7 @@ Service provider (bindings, `loadMigrationsFrom`, `loadRoutesFrom`, exception ma
 
 ## Next steps
 
+- An alert on invoices that stay `sending` for longer than a day: it would report a failed job nobody retried within 7 days and a delivery the provider never confirmed, the two cases nothing reports today (D8). It needs the time an invoice entered `sending`.
 - A signed delivery webhook once a real provider is used (D6).
 - An inbox (processed message ids) if the provider cannot deduplicate by the reference.
 - A product catalog module: a line is created from a product id and a quantity; the name and unit price come from the catalog and are stored on the line as a snapshot.

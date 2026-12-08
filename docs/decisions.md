@@ -1,6 +1,6 @@
 # Decisions
 
-Architecture decisions of this repository, oldest first. Each entry gives the context, the decision, the alternatives that were considered and the consequences. An entry is not rewritten later; a new entry supersedes it.
+Architecture decisions of this repository, oldest first. Each entry gives the context, the decision, the alternatives that were considered and the consequences. A decision is not rewritten later: a new entry supersedes it and says so. Factual corrections (a wrong path, an overstated claim) are made in place.
 
 ## D1. A framework-free `Invoice` aggregate with an enum transition table
 
@@ -89,7 +89,7 @@ Sources: [the IETF draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-id
 - At least once, never lost: a relay that crashes after the push and before the mark publishes the job again, and a worker that dies after the provider accepted the email sends it again. The notification's reference is the invoice id, so a provider can deduplicate; an inbox table is the next step if it cannot.
 - One more process to watch: unpublished rows older than a few seconds mean the relay is down. A notification leaves at most about five seconds after the commit. Rotating the app key keeps the old key in `APP_PREVIOUS_KEYS` until no outbox row is unpublished or waiting for its redelivery (D8). A row that cannot be unserialized stops the relay at that row (reported on every run) until it is fixed by hand.
 - A job lost after publishing (Redis lost data) is published again once by `outbox:redeliver` (D8). A failed job pruned from `failed_jobs` after 7 days without a manual retry leaves its invoice `sending`.
-- `outbox_messages` and `failed_jobs` are application tables in `database/migrations`, shared by modules like `idempotency_keys`. Handled outbox rows (D8) and failed jobs are pruned after 7 days.
+- `outbox_messages` and `failed_jobs` are application tables shared by modules, like `idempotency_keys`: `outbox_messages` lives in `src/Shared/Outbox` (D7), `failed_jobs` in `database/migrations`. Handled outbox rows (D8) and failed jobs are pruned after 7 days.
 
 Sources: [transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html), [Laravel queues: jobs and database transactions, failed jobs](https://laravel.com/docs/13.x/queues).
 
@@ -119,7 +119,7 @@ The webhook answers 204 in all these cases. A database error propagates, the web
 
 **Decision.** Each cross-cutting component is one folder in `src/Shared/<Component>` (namespace `Shared\`, a PSR-4 entry in `composer.json`) with its code, its migrations and its own service provider:
 - `Shared\Idempotency`: the `EnsureIdempotency` middleware, the `IdempotencyKey` model, the migration; its provider registers the `idempotent` alias, the migrations and the daily pruning.
-- `Shared\Outbox`: the `Outbox` service, the `OutboxMessage` model, the `outbox:relay` command, the migration; its provider registers the command, the migrations and the schedule.
+- `Shared\Outbox`: the `Outbox` service, the `OutboxMessage` model, the `outbox:relay` and `outbox:redeliver` commands (D8), the listener that marks a job handled, the migrations; its provider registers the commands, the listener, the migrations and the schedule.
 
 `app/` stays empty. `bootstrap/app.php` keeps only the application-wide JSON rule for `/api` (D4); `routes/console.php` keeps only the pruning of Laravel's own `failed_jobs`. Deptrac gives each component a layer: it may use the framework only, and only `Invoices_Application` may use `Shared_Outbox`. The migrations moved with their file names, so nothing runs twice (as in D2).
 
