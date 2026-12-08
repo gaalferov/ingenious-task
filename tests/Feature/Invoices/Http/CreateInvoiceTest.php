@@ -19,7 +19,7 @@ final class CreateInvoiceTest extends TestCase
         self::assertIsString($id);
 
         $response
-            ->assertHeader('Location', route('invoices.show', ['invoice' => $id]))
+            ->assertHeader('Location', route('invoices.show', ['invoiceId' => $id]))
             ->assertJsonPath('data.status', 'draft')
             ->assertJsonPath('data.customer_name', 'Jane Doe')
             ->assertJsonPath('data.customer_email', 'jane@example.com')

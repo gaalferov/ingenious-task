@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Modules\Invoices\Application;
+namespace Modules\Invoices\Application\Actions;
 
 use Modules\Invoices\Application\Data\CreateInvoiceData;
 use Modules\Invoices\Application\Data\ProductLineData;
@@ -15,13 +15,13 @@ use Modules\Invoices\Domain\ValueObjects\Name;
 use Modules\Invoices\Domain\ValueObjects\Quantity;
 use Modules\Invoices\Domain\ValueObjects\UnitPrice;
 
-final readonly class CreateInvoice
+final readonly class CreateInvoiceAction
 {
     public function __construct(
         private InvoiceRepository $invoices,
     ) {}
 
-    public function handle(CreateInvoiceData $data): Invoice
+    public function __invoke(CreateInvoiceData $data): Invoice
     {
         $invoice = Invoice::draft(
             $this->invoices->nextIdentity(),

@@ -10,6 +10,14 @@ deptrac:
       collectors:
         - type: classNameRegex
           value: '#^Illuminate\\#'
+    - name: Shared_Outbox
+      collectors:
+        - type: directory
+          value: src/Shared/Outbox/.*
+    - name: Shared_Idempotency
+      collectors:
+        - type: directory
+          value: src/Shared/Idempotency/.*
     - name: Notifications_Api
       collectors:
         - type: directory
@@ -44,6 +52,10 @@ deptrac:
         - type: directory
           value: src/Modules/Invoices/Presentation/.*
   ruleset:
+    Shared_Outbox:
+      - Framework
+    Shared_Idempotency:
+      - Framework
     Notifications_Api: ~
     Notifications_Internal:
       - Notifications_Api
@@ -53,6 +65,7 @@ deptrac:
     Invoices_Application:
       - Invoices_Domain
       - Invoices_Api
+      - Shared_Outbox
       - Framework
     Invoices_Infrastructure:
       - Invoices_Domain

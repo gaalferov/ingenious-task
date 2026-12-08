@@ -26,6 +26,42 @@ services:
                 condition: service_healthy
             redis:
                 condition: service_healthy
+    queue:
+        image: 'sail-8.5/app'
+        command: ['php', 'artisan', 'queue:work', 'redis', '--queue=invoices,default']
+        restart: unless-stopped
+        environment:
+            WWWUSER: '${WWWUSER}'
+            LARAVEL_SAIL: 1
+        volumes:
+            - '.:/var/www/html'
+        networks:
+            - sail
+        depends_on:
+            app:
+                condition: service_started
+            pgsql:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+    scheduler:
+        image: 'sail-8.5/app'
+        command: ['php', 'artisan', 'schedule:work']
+        restart: unless-stopped
+        environment:
+            WWWUSER: '${WWWUSER}'
+            LARAVEL_SAIL: 1
+        volumes:
+            - '.:/var/www/html'
+        networks:
+            - sail
+        depends_on:
+            app:
+                condition: service_started
+            pgsql:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
     pgsql:
         image: 'postgres:18.7-alpine'
         ports:
@@ -54,6 +90,7 @@ services:
             timeout: 5s
     redis:
         image: 'redis:8.12-alpine'
+        command: ['redis-server', '--appendonly', 'yes']
         ports:
             - '127.0.0.1:${FORWARD_REDIS_PORT:-16379}:6379'
         volumes:

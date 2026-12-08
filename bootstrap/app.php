@@ -1,6 +1,5 @@
 <?php
 
-use App\Http\Middleware\EnsureIdempotency;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -14,9 +13,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
-        $middleware->alias([
-            'idempotent' => EnsureIdempotency::class,
-        ]);
+        //
     })
     ->withExceptions(function (Exceptions $exceptions) {
         // Everything under /api answers JSON, also to clients that send no Accept header.

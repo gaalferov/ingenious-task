@@ -24,6 +24,7 @@ yarn-error.log
 /.superpowers
 /docs/superpowers
 _ide_helper.php
+_ide_helper_models.php
 .phpstorm.meta.php
 .deptrac.cache
 .claude/settings.local.json

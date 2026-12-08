@@ -51,8 +51,23 @@ final readonly class EloquentInvoiceRepository implements InvoiceRepository
 
     public function get(InvoiceId $id): Invoice
     {
-        $record = InvoiceRecord::query()->with('lines')->find($id->value);
+        return $this->toInvoice($id, InvoiceRecord::query()->with('lines')->find($id->value));
+    }
 
+    public function getForUpdate(InvoiceId $id): Invoice
+    {
+        return $this->toInvoice($id, InvoiceRecord::query()->with('lines')->lockForUpdate()->find($id->value));
+    }
+
+    public function save(Invoice $invoice): void
+    {
+        InvoiceRecord::query()
+            ->whereKey($invoice->id()->value)
+            ->update(['status' => $invoice->status()]);
+    }
+
+    private function toInvoice(InvoiceId $id, ?InvoiceRecord $record): Invoice
+    {
         if ($record === null) {
             throw InvoiceNotFound::withId($id);
         }
