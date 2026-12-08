@@ -102,7 +102,7 @@ The arrows are the only dependencies [Deptrac](deptrac.yaml) allows. Anything el
 
 The full reasoning, with the alternatives, is in [`docs/decisions.md`](docs/decisions.md).
 
-- The `Invoice` aggregate is plain PHP. The rules live in it and the status transitions in one enum table, so the domain tests need no database ([D1](docs/decisions.md#d1-a-framework-free-invoice-aggregate-with-an-enum-transition-table)). D1 also explains why `spatie/laravel-model-states` doesn't fit here.
+- The `Invoice` aggregate is plain PHP. The rules live in it and the status transitions in one enum table, so the domain tests need no database ([D1](docs/decisions.md#d1-a-framework-free-invoice-aggregate-with-an-enum-transition-table)). [D1](docs/decisions.md#d1-a-framework-free-invoice-aggregate-with-an-enum-transition-table) also explains why `spatie/laravel-model-states` doesn't fit here.
 - The `Idempotency-Key` is stored in the same transaction as the work, so a retry can't create a second invoice or send twice ([D3](docs/decisions.md#d3-a-required-idempotency-key-stored-in-postgresql-in-the-requests-transaction)).
 - A broker can't join a PostgreSQL transaction, hence the outbox ([D5](docs/decisions.md#d5-send-through-a-transactional-outbox-published-to-the-redis-queue)). Only the email is asynchronous; `409` and `422` still come back immediately.
 - The delivery listener runs synchronously and answers `204` to repeats, drafts and other modules' ids. A database error gives `500`, so the provider retries ([D6](docs/decisions.md#d6-a-tolerant-synchronous-delivery-listener)).
@@ -112,7 +112,7 @@ The full reasoning, with the alternatives, is in [`docs/decisions.md`](docs/deci
 
 ## Scope
 
-Three endpoints don't strictly need an outbox, a redelivery and a generated API description. I built them because the task asks how the workflow recovers and how it would grow, and both answers are easier to show in code than to argue. For a one-day version I'd keep the domain, the idempotency key and the outbox, and drop the redelivery (D8), the stuck report (D10) and the API description (D9).
+Three endpoints don't strictly need an outbox, a redelivery and a generated API description. I built them because the task asks how the workflow recovers and how it would grow, and both answers are easier to show in code than to argue. For a one-day version I'd keep the domain, the idempotency key and the outbox, and drop the redelivery ([D8](docs/decisions.md#d8-the-outbox-redelivers-once-a-job-the-worker-never-handled)), the stuck report ([D10](docs/decisions.md#d10-an-hourly-report-of-invoices-stuck-in-sending)) and the API description ([D9](docs/decisions.md#d9-the-api-description-is-generated-from-the-code)).
 
 ## When things go wrong
 
@@ -128,7 +128,7 @@ Delivery is at least once: a crash loses nothing, but the customer can get a dup
 | Job lost in Redis, or not handled for 24 h | Published once more (at most two emails), then an hourly error log |
 | Webhook repeated, for a draft or for another module's id | `204`, nothing changes |
 
-An invoice still `sending` after a day, because its failed job was never retried or the provider never confirmed delivery, shows up in an error log every hour (D10).
+An invoice still `sending` after a day, because its failed job was never retried or the provider never confirmed delivery, shows up in an error log every hour ([D10](docs/decisions.md#d10-an-hourly-report-of-invoices-stuck-in-sending)).
 
 ## Testing strategy
 
@@ -178,7 +178,7 @@ curl -s -o /dev/null -w '%{http_code}\n' "$API/notification/hook/delivered/$ID"
 curl -s "$API/invoices/$ID" | jq .data.status
 ```
 
-Calling the hook before the worker has run skips the email (D6).
+Calling the hook before the worker has run skips the email ([D6](docs/decisions.md#d6-a-tolerant-synchronous-delivery-listener)).
 
 ## Technical reference
 
