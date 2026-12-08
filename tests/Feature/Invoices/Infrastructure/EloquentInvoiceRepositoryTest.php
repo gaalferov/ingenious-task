@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Invoices\Infrastructure;
 
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Modules\Invoices\Domain\Enums\InvoiceStatus;
 use Modules\Invoices\Domain\Exceptions\InvoiceNotFound;
 use Modules\Invoices\Domain\Invoice;
@@ -27,6 +29,34 @@ final class EloquentInvoiceRepositoryTest extends TestCase
         parent::setUp();
 
         $this->invoices = $this->app->make(InvoiceRepository::class);
+    }
+
+    /**
+     * A second connection plays the concurrent request. The row is committed through it, because
+     * RefreshDatabase keeps the test's own writes in an open transaction no other session can see.
+     */
+    public function testGetForUpdateLocksTheRowUntilTheTransactionEnds(): void
+    {
+        $default = DB::getDefaultConnection();
+        config(['database.connections.concurrent' => config("database.connections.{$default}")]);
+        $concurrent = DB::connection('concurrent');
+        $id = Str::uuid7()->toString();
+        $concurrent->table('invoices')->insert([
+            'id' => $id, 'customer_name' => 'Jane Doe', 'customer_email' => 'jane@example.com',
+            'status' => 'draft', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->beforeApplicationDestroyed(static fn () => $concurrent->table('invoices')->where('id', $id)->delete());
+
+        $this->invoices->getForUpdate(InvoiceId::fromString($id));
+
+        $concurrent->statement("SET lock_timeout = '200ms'");
+        try {
+            $concurrent->select('SELECT id FROM invoices WHERE id = ? FOR UPDATE', [$id]);
+            self::fail('The concurrent session got the row lock.');
+        } catch (QueryException $e) {
+            self::assertSame('55P03', $e->getCode(), 'lock_not_available');
+        }
+        $concurrent->statement('SET lock_timeout = 0');
     }
 
     public function testAddedInvoiceIsReturnedWithProductLinesInOrder(): void
