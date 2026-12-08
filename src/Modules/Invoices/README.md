@@ -114,13 +114,17 @@ Service provider (bindings, `loadMigrationsFrom`, `loadRoutesFrom`, exception ma
 | worker not running | the job waits in Redis | `sending` | sent when a worker starts |
 | Notifications throws (provider down) | the attempt fails | `sending` | 8 tries over about 11 hours, then `failed_jobs` and an error log; `queue:retry --queue=invoices` by hand |
 | worker dies during the call | the job stays reserved | `sending` | retried after `retry_after` (90 s); a duplicate email is possible |
-| Redis loses data | a published job is gone | `sending` | AOF limits the loss to about a second; a sweep for stuck invoices is the next step |
+| Redis loses data | a published job is gone | `sending` | AOF limits the loss to about a second; `outbox:redeliver` publishes it again once after 24 h (D8) |
+| a job still in the queue 24 h after publishing (worker down, or a provider outage stretching its retries) | the job waits in Redis | `sending` | one more copy is published: at most two emails (D8) |
+| the mark after the job fails (database down at that moment) | the job ran, the row stays unhandled | `sending` | published once more after 24 h, a second email is possible; the error is reported (D8) |
+| still not handled after the redelivery | not sent again | `sending` | an error log with the outbox ids every hour until a person resets the row, or until it is pruned 7 days after the redelivery; then nothing reports it (D8) |
+| failed job pruned from `failed_jobs` after 7 days without a retry | - | `sending` | nothing reports it; accepted: an operator retries failed jobs (D8) |
 | the job runs when the invoice is no longer `sending` | - | unchanged | the job does nothing |
 | webhook for an id that is not an invoice | - | - | 204, debug log |
 | webhook repeated | - | `sent-to-client` | 204, nothing changes |
 | webhook for a `draft` | - | `draft` | 204, warning log |
 | webhook, database error | the listener throws | `sending` | 500; the provider retries |
-| webhook never arrives | - | `sending` | a sweep for stuck invoices is the next step |
+| delivery never confirmed (the mock sends no webhook by itself; a provider gives up) | - | `sending` | nothing reports it; accepted for now (D8) |
 | webhook before the job ran (forged, or the mock hook called too early) | the job skips | `sent-to-client`, no email | accepted with the mock: a real provider reports delivery only after sending, through a signed webhook (D6) |
 
 ## Tests
@@ -129,15 +133,14 @@ Service provider (bindings, `loadMigrationsFrom`, `loadRoutesFrom`, exception ma
 - Repository on real PostgreSQL: round trip with lines in order, unknown id, UUID v7 ids.
 - HTTP: create with and without lines, the 422 cases including wrong JSON types, the overflow, view in the task's format, upper-case ids, 404s, JSON without an `Accept` header.
 - Send over HTTP: 202 with one outbox row, 409 for a second send, 422 without lines, 404s, 400 without a key, replay with the same key, and a failing outbox insert that leaves the invoice `draft` and the key free.
-- Outbox and relay: a rolled-back caller leaves no row; the payload is encrypted and a tampered one is not published; an invalid `--limit` is rejected; the relay publishes in order, skips published rows, keeps a row unpublished when the dispatch fails and keeps rows published before a failure; pruning keeps unpublished rows.
-- The job with a fake port: notifies a `sending` invoice once, skips other statuses and unknown ids, logs the invoice id when it finally fails, runs on the `invoices` queue. The adapter (plain PHPUnit): reference, recipient, subject and the total in major units.
+- Outbox and relay: a rolled-back caller leaves no row; the payload is encrypted and a tampered one is not published; an invalid `--limit` is rejected; the relay publishes in order, skips published rows, keeps a row unpublished when the dispatch fails and keeps rows published before a failure; a relayed job marks its own row handled (also after a final failure), but not a job of another class, a released job or a job without the context, and a failing mark is reported without breaking the transaction; `outbox:redeliver` resets only rows past the threshold that were never handled and not yet redelivered, logs a warning per row and an error for rows past the bound, and runs hourly; pruning keeps unpublished rows and rows waiting for a redelivery.
+- The job with a fake port: notifies a `sending` invoice once, skips other statuses and unknown ids, logs the invoice id when it finally fails, runs on the `invoices` queue, and its whole retry window (41,100 s) ends before `outbox:redeliver` would publish it again. The adapter (plain PHPUnit): reference, recipient, subject and the total in major units.
 - Delivery through the real Notifications webhook: `sending -> sent-to-client`, a repeat, an unknown id and a draft (all 204).
 - End to end: create, send, relay (the `sync` queue in tests runs the job through the real Notifications facade with a recording driver), webhook, view shows `sent-to-client`.
 - Idempotency middleware on test routes: missing and malformed keys, replay, different body, failures that free the key, independent paths, pruning. The parallel case relies on PostgreSQL's `ON CONFLICT` wait; one PHPUnit connection cannot block on itself, so it was checked with two database sessions instead.
 
 ## Next steps
 
-- Recovery of an invoice stuck in `sending` (its job lost after publishing, pruned from `failed_jobs`, or no delivery webhook): a scheduled sweep that records the notification again after a timeout.
 - A signed delivery webhook once a real provider is used (D6).
 - An inbox (processed message ids) if the provider cannot deduplicate by the reference.
 - A product catalog module: a line is created from a product id and a quantity; the name and unit price come from the catalog and are stored on the line as a snapshot.

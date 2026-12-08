@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Invoices\Application;
 
+use Illuminate\Queue\Attributes\Backoff;
+use Illuminate\Queue\Attributes\Timeout;
+use Illuminate\Queue\Attributes\Tries;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Modules\Invoices\Application\Jobs\NotifyCustomer;
@@ -18,7 +21,9 @@ use Modules\Invoices\Domain\ValueObjects\Name;
 use Modules\Invoices\Domain\ValueObjects\Quantity;
 use Modules\Invoices\Domain\ValueObjects\UnitPrice;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionClass;
 use RuntimeException;
+use Shared\Outbox\RedeliverOutboxCommand;
 use Tests\TestCase;
 
 final class NotifyCustomerTest extends TestCase
@@ -86,6 +91,25 @@ final class NotifyCustomerTest extends TestCase
         NotifyCustomer::dispatch('0193b5c2-7c1a-7000-8000-00000000000a');
 
         Queue::assertPushedOn('invoices', NotifyCustomer::class);
+    }
+
+    /** `outbox:redeliver` publishes a job again once it was published this long ago and never handled. */
+    public function testRetryWindowEndsBeforeTheOutboxRedeliversTheJob(): void
+    {
+        $class = new ReflectionClass(NotifyCustomer::class);
+        $tries = $class->getAttributes(Tries::class)[0]->newInstance()->tries;
+        $delays = array_map(intval(...), (array) $class->getAttributes(Backoff::class)[0]->newInstance()->backoff);
+        $timeout = $class->getAttributes(Timeout::class)[0]->newInstance()->timeout;
+
+        $window = $tries * $timeout;
+        for ($retry = 0; $retry < $tries - 1; $retry++) {
+            $window += $delays[min($retry, count($delays) - 1)];
+        }
+
+        $after = $this->app->make(RedeliverOutboxCommand::class)->getDefinition()->getOption('after')->getDefault();
+        self::assertIsString($after);
+        self::assertSame(41_100, $window);
+        self::assertLessThan((int) $after * 3600, $window);
     }
 
     private function handle(string $id): void

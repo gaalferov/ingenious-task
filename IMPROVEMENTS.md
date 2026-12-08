@@ -27,6 +27,10 @@ Changes made on top of the original task repository, with a short reason.
 - Failed notifications retry with bounded backoff, then wait in `failed_jobs` for a manual `queue:retry`.
 - The delivery webhook moves an invoice to `sent-to-client` through a listener that tolerates repeats, drafts and ids of other modules.
 
+## Part 4 - Recovering lost notifications
+
+- The outbox records when the worker is done with a job and publishes a job lost in the queue again, once, after a day; a job still not handled after that is logged as an error every hour instead of emailing the customer again.
+
 ## Noticed, intentionally not changed
 
 - `config/auth.php` names `'App\Models\User::class'` as a quoted string; there is no User model, so it has no effect.

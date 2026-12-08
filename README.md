@@ -32,7 +32,7 @@ Ports are bound to `127.0.0.1` and are deliberately non-standard, so they do not
 | PostgreSQL | 15432 | `FORWARD_DB_PORT` |
 | Redis | 16379 | `FORWARD_REDIS_PORT` |
 
-Two more containers run on the app image without ports: `queue` (the queue worker) and `scheduler` (`schedule:work`: the outbox relay every five seconds and the daily pruning).
+Two more containers run on the app image without ports: `queue` (the queue worker) and `scheduler` (`schedule:work`: the outbox relay every five seconds, `outbox:redeliver` hourly and the daily pruning).
 
 ## Commands
 

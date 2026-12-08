@@ -87,9 +87,9 @@ Sources: [the IETF draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-id
 
 **Consequences.**
 - At least once, never lost: a relay that crashes after the push and before the mark publishes the job again, and a worker that dies after the provider accepted the email sends it again. The notification's reference is the invoice id, so a provider can deduplicate; an inbox table is the next step if it cannot.
-- One more process to watch: unpublished rows older than a few seconds mean the relay is down. A notification leaves at most about five seconds after the commit. Rotating the app key keeps the old key in `APP_PREVIOUS_KEYS` until the outbox has no unpublished rows. A row that cannot be unserialized stops the relay at that row (reported on every run) until it is fixed by hand.
-- An invoice whose job is lost after publishing (Redis lost data, or the failed job was pruned after 7 days) stays `sending`; a sweep for stuck invoices is the next step.
-- `outbox_messages` and `failed_jobs` are application tables in `database/migrations`, shared by modules like `idempotency_keys`. Published outbox rows and failed jobs are pruned after 7 days.
+- One more process to watch: unpublished rows older than a few seconds mean the relay is down. A notification leaves at most about five seconds after the commit. Rotating the app key keeps the old key in `APP_PREVIOUS_KEYS` until no outbox row is unpublished or waiting for its redelivery (D8). A row that cannot be unserialized stops the relay at that row (reported on every run) until it is fixed by hand.
+- A job lost after publishing (Redis lost data) is published again once by `outbox:redeliver` (D8). A failed job pruned from `failed_jobs` after 7 days without a manual retry leaves its invoice `sending`.
+- `outbox_messages` and `failed_jobs` are application tables in `database/migrations`, shared by modules like `idempotency_keys`. Handled outbox rows (D8) and failed jobs are pruned after 7 days.
 
 Sources: [transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html), [Laravel queues: jobs and database transactions, failed jobs](https://laravel.com/docs/13.x/queues).
 
@@ -128,3 +128,30 @@ The webhook answers 204 in all these cases. A database error propagates, the web
 - The outbox inside the Invoices module with a module-owned table: the module would own all of it (D2), but the next module that sends something would copy the outbox and the relay; idempotency would still need a shared home.
 
 **Consequences.** A component reads like a small package and can move to its own package later. Modules depend on `Shared` explicitly, through Deptrac rules, never the other way round.
+
+## D8. The outbox redelivers, once, a job the worker never handled
+
+**Context.** After D5 the outbox knows that a job was published, not whether it ever ran. A job lost in the queue after publishing (Redis lost its last writes, a failover to a replica that lagged, an eviction, a flush) leaves its invoice `sending` with nobody told. The other ways an invoice stays `sending` are handled elsewhere or accepted: a job that failed for good waits in `failed_jobs` for a manual `queue:retry` (D5), and a provider retries a delivery webhook that failed on our side until it gets a 2xx, since the listener answers 500 on a database error (D6). Two cases leave an invoice `sending` with nothing reporting it, accepted for now: a failed job nobody retried within the 7 days `failed_jobs` keeps it, and a delivery the provider never confirms (the mock sends no webhook by itself; a real provider may give up). An alert on invoices `sending` for longer than a day would close both; it belongs to the Invoices module. This entry closes the lost-job gap, which is the outbox's own.
+
+**Decision.**
+- `outbox_messages` gets `handled_at`, set when the worker is done with the job: it succeeded (`JobProcessed`) or failed for good (`JobFailed`, the job is in `failed_jobs`). It gets `redeliveries` too, a counter.
+- The relay dispatches inside `Context::scope()` with the row id as hidden context; Laravel carries the context in the queue payload and restores it before the job runs, and `queue:retry` keeps it. Job classes do not change.
+- `MarkOutboxMessageHandledListener` listens to both events and marks the row, only for the row's own job class (a job dispatched from inside an outbox job inherits the context) and not for a job that released itself (it runs again). It never throws and runs its update in a savepoint: on `JobFailed` it runs before the worker's own listener that records the job in `failed_jobs`, so an exception would keep a failed job out of `failed_jobs`; and on PostgreSQL a failed statement aborts the surrounding transaction.
+- `outbox:redeliver`, hourly, resets `published_at` of rows published more than 24 hours ago (`--after`), never handled and not yet redelivered, and increments `redeliveries`; the relay publishes them on its next run. One warning per row. A row still not handled after its redelivery is reported as one error per run with the ids, until it is handled or pruned, and is not sent again.
+- The threshold must exceed the longest retry window of an outbox job (`NotifyCustomer`: 8 tries over about 11.4 hours; a test pins this).
+- Pruning removes rows handled more than 7 days ago, and rows never handled after their redelivery 7 days after they were published again; a reset row waiting for the relay is unpublished and kept. Rows published before this change are marked handled by the migration, so the history is not published again.
+
+**Alternatives.**
+- Linking a job to its row: an own payload key through `Queue::createPayloadUsing()` (global static state, a barely documented hook), or the queue's job id stored on the row (another column, and the sync queue returns no id). Hidden context is Laravel's own mechanism for exactly this.
+- Redelivery inside `outbox:relay`: one more UPDATE on every run, 17,000 times a day, for a once-a-day concern.
+- `failed_at` next to `handled_at`: it would tell success from failure inside the outbox, but nothing reads it today; `failed_jobs` and the error log already record failures. Worth adding when a failure must outlive `failed_jobs` pruning or a dashboard needs per-message outcomes.
+- No bound on redeliveries: a never-handled row would get a new copy, and the customer a new email, every day. A bound by age (`created_at`) needs no column, but its effect depends on the ratio of two settings, and a row first published late would get no redelivery at all. The counter says "at most once" directly.
+
+**Consequences.**
+- A worker down, or a backlog, for more than 24 hours: the job is still in the queue and one more copy is published, so the customer can get two emails, never more. At least once, as in D5; the reference is the invoice id.
+- The mark fails after the job ran (the database is down at that moment): the row is published once more after 24 hours; a second email is possible. The error is reported.
+- A row not handled after its redelivery needs a person: reset its `published_at` and `redeliveries` once the cause is fixed. It is reported every hour until then, or until it is pruned 7 days after the redelivery; after that nothing reports it.
+- Deploying: put the new code in place and restart the worker and the scheduler (`queue:restart` does not restart `schedule:work`), then migrate. Migrating first would leave every row published before the old worker stops unmarked, and redeliver it a day later. Until the columns exist the listener reports its error, the job is unaffected, and `outbox:redeliver` and the pruning fail harmlessly.
+- A job class renamed or deleted, like a rotated app key, must stay readable until no row is unpublished or waiting for its redelivery: a row that cannot be unserialized stops the relay (D5).
+
+Sources: [Laravel context and queued jobs](https://laravel.com/docs/13.x/context), [Laravel queue events](https://laravel.com/docs/13.x/queues#job-events).

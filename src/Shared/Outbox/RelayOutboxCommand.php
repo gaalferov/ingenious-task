@@ -9,6 +9,7 @@ use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Support\Facades\Context;
 use Throwable;
 use UnexpectedValueException;
 
@@ -19,6 +20,10 @@ use UnexpectedValueException;
  * publishes the job again on the next run: at least once, never lost. A failure (the queue is
  * down, a payload that does not decrypt) stops the run and is reported; the next run starts
  * from the same row.
+ *
+ * The job is dispatched with the row id in Laravel's hidden context, which travels in the queue
+ * payload, so `MarkOutboxMessageHandledListener` can mark the row when the worker is done with
+ * the job.
  */
 final class RelayOutboxCommand extends Command
 {
@@ -69,7 +74,11 @@ final class RelayOutboxCommand extends Command
             return false;
         }
 
-        $dispatcher->dispatch($this->job($message, $encrypter));
+        $job = $this->job($message, $encrypter);
+        Context::scope(
+            static fn (): mixed => $dispatcher->dispatch($job),
+            hidden: [OutboxMessage::CONTEXT_KEY => $message->id],
+        );
         $message->update(['published_at' => now()]);
 
         return true;

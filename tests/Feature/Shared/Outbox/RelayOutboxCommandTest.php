@@ -127,19 +127,24 @@ final class RelayOutboxCommandTest extends TestCase
         self::assertSame(1, OutboxMessage::query()->whereNull('published_at')->count());
     }
 
-    public function testPruneRemovesOnlyOldPublishedMessages(): void
+    public function testPruneRemovesOnlyMessagesDoneForAWeek(): void
     {
-        $this->outbox()->add(new FakeOutboxJob('old published'));
-        $this->outbox()->add(new FakeOutboxJob('fresh published'));
-        $this->outbox()->add(new FakeOutboxJob('old unpublished'));
-        [$oldPublished, $freshPublished, $oldUnpublished] = OutboxMessage::query()->orderBy('id')->pluck('id')->all();
-        OutboxMessage::query()->whereKey($oldPublished)->update(['published_at' => now()->subDays(8)]);
-        OutboxMessage::query()->whereKey($freshPublished)->update(['published_at' => now()]);
-        OutboxMessage::query()->whereKey($oldUnpublished)->update(['created_at' => now()->subDays(8)]);
+        foreach (['handled long ago', 'handled now', 'past the bound', 'waiting for redelivery', 'unpublished', 'reset for the relay', 'redelivered recently'] as $value) {
+            $this->outbox()->add(new FakeOutboxJob($value));
+        }
+        [$handledLongAgo, $handledNow, $pastTheBound, $waiting, $unpublished, $reset, $redeliveredRecently] = OutboxMessage::query()->orderBy('id')->pluck('id')->all();
+        $weekAgo = now()->subDays(8);
+        OutboxMessage::query()->whereKey($handledLongAgo)->update(['published_at' => $weekAgo, 'handled_at' => $weekAgo]);
+        OutboxMessage::query()->whereKey($handledNow)->update(['published_at' => now(), 'handled_at' => now()]);
+        OutboxMessage::query()->whereKey($pastTheBound)->update(['created_at' => $weekAgo, 'published_at' => $weekAgo, 'redeliveries' => 1]);
+        OutboxMessage::query()->whereKey($waiting)->update(['created_at' => $weekAgo, 'published_at' => now()->subHours(25)]);
+        OutboxMessage::query()->whereKey($unpublished)->update(['created_at' => $weekAgo]);
+        OutboxMessage::query()->whereKey($reset)->update(['created_at' => $weekAgo, 'redeliveries' => 1]);
+        OutboxMessage::query()->whereKey($redeliveredRecently)->update(['created_at' => $weekAgo, 'published_at' => now()->subDays(2), 'redeliveries' => 1]);
 
         self::assertSame(0, Artisan::call('model:prune', ['--model' => [OutboxMessage::class]]));
 
-        self::assertSame([$freshPublished, $oldUnpublished], OutboxMessage::query()->orderBy('id')->pluck('id')->all());
+        self::assertSame([$handledNow, $waiting, $unpublished, $reset, $redeliveredRecently], OutboxMessage::query()->orderBy('id')->pluck('id')->all());
     }
 
     private function outbox(): Outbox
