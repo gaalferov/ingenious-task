@@ -12,8 +12,8 @@ use Modules\Invoices\Domain\ValueObjects\InvoiceId;
 use Modules\Invoices\Domain\ValueObjects\Money;
 
 /**
- * Aggregate root. The product lines are value objects inside it, so every rule of the
- * invoice is checked here and nowhere else.
+ * Aggregate root. The product lines are value objects inside it, and every status change
+ * goes through it, so a transition that `InvoiceStatus` does not allow never happens.
  */
 final class Invoice
 {

@@ -27,7 +27,7 @@ final class NameTest extends TestCase
     public function testRejectsInvalidName(string $name): void
     {
         $this->expectException(InvalidInvoiceData::class);
-        $this->expectExceptionMessage('A name must be 1 to 255 printable characters.');
+        $this->expectExceptionMessage('A name must be 1 to 255 characters, not blank and without control characters.');
 
         new Name($name);
     }

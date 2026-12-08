@@ -48,6 +48,6 @@ final class InvalidInvoiceData extends DomainException
 
     public static function invalidName(): self
     {
-        return new self('A name must be 1 to '.Name::MAX_LENGTH.' printable characters.');
+        return new self('A name must be 1 to '.Name::MAX_LENGTH.' characters, not blank and without control characters.');
     }
 }

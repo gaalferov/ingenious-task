@@ -49,7 +49,7 @@ Idempotency-Key: <a new UUID for each new request>
 ## Domain model
 
 - `Invoice` is the aggregate root: id, customer, status, product lines, total price. Every rule of the task is checked inside it.
-- Value objects validate themselves and cannot exist in an invalid state: `InvoiceId` (UUID), `Name` (1 to 255 printable characters, not blank also in Unicode terms; used for the customer name and the product name), `Customer` (`Name` and `Email`), `Quantity` and `UnitPrice` (1 to 2,147,483,647, the range of the integer columns), `Money` (refuses a total above `PHP_INT_MAX` instead of turning into a float), `ProductLine` (product name, quantity, unit price, total unit price).
+- Value objects validate themselves and cannot exist in an invalid state: `InvoiceId` (UUID), `Name` (1 to 255 characters, no control characters, not blank also in Unicode terms; used for the customer name and the product name), `Customer` (`Name` and `Email`), `Quantity` and `UnitPrice` (1 to 2,147,483,647, the range of the integer columns), `Money` (refuses a total above `PHP_INT_MAX` instead of turning into a float), `ProductLine` (product name, quantity, unit price, total unit price).
 - Status transitions, defined in one place (`InvoiceStatus::canTransitionTo()`):
 
 | From | Method | To | Guard |
