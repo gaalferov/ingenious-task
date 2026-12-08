@@ -1,6 +1,6 @@
 # Invoices
 
-A Laravel 13 / PHP 8.5 modular monolith that creates, shows and sends invoices, built to [the original task](TASK.md). An Invoices module uses a mock Notifications module only through that module's public `Api`. Sending is built for failure: the status change and the notification job commit in one PostgreSQL transaction (a transactional outbox), a relay, a Redis queue and a worker deliver the email, and the delivery webhook marks the invoice `sent-to-client`.
+A Laravel 13 / PHP 8.5 modular monolith that creates, shows and sends invoices, built to [the original task](TASK.md). The Invoices module talks to a mock Notifications module only through that module's public `Api`, and [Deptrac](deptrac.yaml) checks that boundary, plus the layers inside Invoices, on every `make check` and in CI. Sending is the hard part. The status change and the notification job commit in one PostgreSQL transaction (a transactional outbox), then a relay, a Redis queue and a worker deliver the email, and the delivery webhook marks the invoice `sent-to-client`.
 
 ```mermaid
 sequenceDiagram
@@ -38,13 +38,13 @@ sequenceDiagram
 
 ## How it works
 
-1. **Create** - `POST /api/invoices` checks the input (a form request, then value objects in the domain) and stores a `draft`.
-2. **Send** - `POST /api/invoices/{id}/send` is one transaction: lock the row, `draft -> sending`, record `NotifyCustomer` in the outbox. `202` at once; `409` if it is not a draft, `422` without product lines.
-3. **Relay** - every five seconds `outbox:relay` publishes new rows to the Redis queue.
-4. **Notify** - the worker notifies the customer if the invoice is still `sending` (the invoice id is the reference) and marks the row handled.
-5. **Deliver** - the provider calls the delivery hook; an Invoices listener moves `sending -> sent-to-client`.
+1. `POST /api/invoices` checks the input (a form request, then value objects in the domain) and stores a `draft`.
+2. `POST /api/invoices/{id}/send` runs one transaction: it locks the row, moves the invoice to `sending` and records `NotifyCustomer` in the outbox. The answer is `202` right away, `409` if the invoice is not a draft, `422` if it has no product lines.
+3. Every five seconds `outbox:relay` publishes new outbox rows to the Redis queue.
+4. The worker notifies the customer if the invoice is still `sending`, with the invoice id as the reference, and marks the outbox row handled.
+5. The provider calls the delivery hook, and an Invoices listener moves the invoice to `sent-to-client`.
 
-Every `POST` takes a UUID `Idempotency-Key`: a retry with the same key replays the first answer. The API is described in [`docs/openapi.json`](docs/openapi.json); with the stack running, http://localhost:18080/docs/api shows it and lets you try every call.
+Every `POST` needs a UUID `Idempotency-Key`; a retry with the same key gets the first answer again. The API description is in [`docs/openapi.json`](docs/openapi.json). With the stack running, open http://localhost:18080/docs/api to read it and send requests from the browser.
 
 ## How it is built
 
@@ -69,22 +69,22 @@ flowchart TB
     P -.->|idempotent route middleware| IK
 ```
 
-Arrows show what may be used; Deptrac fails `make check` on anything else, and the Domain imports nothing from Laravel. Invoices registers its routes, migrations and bindings in its own provider, so a new module is a new folder, provider and Deptrac layer, and it reuses the outbox and idempotency from `src/Shared`. Laravel built-ins first; custom code only for the domain and the outbox.
+The arrows are the only dependencies [Deptrac](deptrac.yaml) allows. Anything else, say the Domain importing Laravel or Invoices reaching into Notifications internals, fails `make check` and CI. A module registers its routes, migrations and bindings in its own provider, so a new module is a new folder, a provider and a Deptrac layer, and it can reuse the outbox and the idempotency middleware from `src/Shared`. I used Laravel's own tools wherever they fit and wrote custom code only for the domain and the outbox.
 
 ## Why it is built this way
 
-Each line links to the full entry in [`docs/decisions.md`](docs/decisions.md), with the alternatives weighed.
+The full reasoning, with the alternatives, is in [`docs/decisions.md`](docs/decisions.md).
 
-- **A framework-free aggregate** ([D1](docs/decisions.md#d1-a-framework-free-invoice-aggregate-with-an-enum-transition-table)): every rule lives in `Invoice`, the transitions in one enum table, all tested without a database. Why not `spatie/laravel-model-states`: see D1.
-- **An `Idempotency-Key` stored in the request's transaction** ([D3](docs/decisions.md#d3-a-required-idempotency-key-stored-in-postgresql-in-the-requests-transaction)): the key and the work commit together, so a retry never duplicates.
-- **A transactional outbox** ([D5](docs/decisions.md#d5-send-through-a-transactional-outbox-published-to-the-redis-queue)): a broker cannot join a PostgreSQL transaction. Only the email is asynchronous, so `409` and `422` stay immediate.
-- **A tolerant, synchronous delivery listener** ([D6](docs/decisions.md#d6-a-tolerant-synchronous-delivery-listener)): a repeat, a draft or another module's id answers `204`; a database error answers `500`, so the provider retries.
-- **One redelivery of a lost job** ([D8](docs/decisions.md#d8-the-outbox-redelivers-once-a-job-the-worker-never-handled)): a job not handled 24 hours after publishing is published once more, never twice.
-- **Housekeeping** ([D2](docs/decisions.md#d2-the-module-owns-its-schema), [D4](docs/decisions.md#d4-json-for-every-api-response), [D7](docs/decisions.md#d7-cross-cutting-components-live-in-srcshared-not-in-app), [D9](docs/decisions.md#d9-the-api-description-is-generated-from-the-code)): the module owns its migrations, everything under `/api` answers JSON, shared components live in `src/Shared`, and the API description is generated from the code.
+- The `Invoice` aggregate is plain PHP. The rules live in it and the status transitions in one enum table, so the domain tests need no database ([D1](docs/decisions.md#d1-a-framework-free-invoice-aggregate-with-an-enum-transition-table)). D1 also explains why `spatie/laravel-model-states` doesn't fit here.
+- The `Idempotency-Key` is stored in the same transaction as the work, so a retry can't create a second invoice or send twice ([D3](docs/decisions.md#d3-a-required-idempotency-key-stored-in-postgresql-in-the-requests-transaction)).
+- A broker can't join a PostgreSQL transaction, hence the outbox ([D5](docs/decisions.md#d5-send-through-a-transactional-outbox-published-to-the-redis-queue)). Only the email is asynchronous; `409` and `422` still come back immediately.
+- The delivery listener runs synchronously and answers `204` to repeats, drafts and other modules' ids. A database error gives `500`, so the provider retries ([D6](docs/decisions.md#d6-a-tolerant-synchronous-delivery-listener)).
+- A job the worker hasn't handled 24 hours after publishing is published once more, never twice ([D8](docs/decisions.md#d8-the-outbox-redelivers-once-a-job-the-worker-never-handled)).
+- Smaller ones: the module owns its migrations ([D2](docs/decisions.md#d2-the-module-owns-its-schema)), everything under `/api` answers JSON ([D4](docs/decisions.md#d4-json-for-every-api-response)), shared components live in `src/Shared` ([D7](docs/decisions.md#d7-cross-cutting-components-live-in-srcshared-not-in-app)), and the API description is generated from the code ([D9](docs/decisions.md#d9-the-api-description-is-generated-from-the-code)).
 
 ## When things go wrong
 
-At least once: a crash loses nothing, and a duplicate email is possible. Every case, with the state it leaves: [failure modes](src/Modules/Invoices/README.md#failure-modes).
+Delivery is at least once: a crash loses nothing, but the customer can get a duplicate email. Every case, with the state it leaves, is in the module's [failure modes](src/Modules/Invoices/README.md#failure-modes).
 
 | Failure | Outcome |
 |---|---|
@@ -96,16 +96,11 @@ At least once: a crash loses nothing, and a duplicate email is possible. Every c
 | Job lost in Redis, or not handled for 24 h | Published once more (at most two emails), then an hourly error log |
 | Webhook repeated, for a draft or for another module's id | `204`, nothing changes |
 
-## Known limits
-
-- Delivery is at least once, so a customer can get a second email; an inbox on the consumer side is the next step if the provider cannot deduplicate by the reference.
-- Nothing reports a failed job nobody retried within 7 days, or a delivery the provider never confirms; an alert on invoices `sending` for more than a day would (D8).
-- The mock delivery hook is an unauthenticated `GET`; a real provider's webhook would be signed (D6).
-- There is no authentication, so the idempotency scope is method, path and key (D3).
+Two cases are accepted for now and nothing reports them: a failed job nobody retries within 7 days, and a delivery the provider never confirms (D8).
 
 ## Testing strategy
 
-Each rule is tested where it lives, with the cheapest setup that can still fail: domain rules in plain PHPUnit; database guarantees (row locks, `ON CONFLICT`, `SKIP LOCKED`, savepoints) on real PostgreSQL, never mocked; the HTTP contract including the error answers; one end-to-end test through the real Notifications facade. Guard tests were checked by mutation. The table: [tests](src/Modules/Invoices/README.md#tests).
+Each rule is tested at the level where it lives. Domain rules run as plain PHPUnit. Database guarantees (row locks, `ON CONFLICT`, `SKIP LOCKED`, savepoints) run on real PostgreSQL, because a mock would only test the mock. HTTP tests cover every answer in the API table, and one end-to-end test goes through the real Notifications facade. Tests that passed before their code existed were checked by mutation: I broke the code on purpose and made sure they failed. The full table: [tests](src/Modules/Invoices/README.md#tests).
 
 ## Where to look
 
@@ -118,15 +113,15 @@ Each rule is tested where it lives, with the cheapest setup that can still fail:
 
 ## How AI was used
 
-Built with Claude Code and the superpowers skills, in one order for every change: brainstorming -> writing-plans -> test-driven-development -> verification-before-completion -> review by three read-only agents (generalist, Spatie conventions, DDD; see [`.claude/agents`](.claude/agents)) -> finishing-a-development-branch. Designs were reviewed as pictures in the brainstorming visual companion before any code.
+I built this with Claude Code and the superpowers skills. Every change went the same way: brainstorming, writing-plans, test-driven-development, verification-before-completion, a review by three read-only agents (generalist, Spatie conventions, DDD; see [`.claude/agents`](.claude/agents)), then finishing-a-development-branch. I looked at each design as a picture in the brainstorming visual companion before any code was written.
 
-I am not a DDD expert; I compensate with tooling and review. Every claim here is checked by a test or on the running stack, guard tests were mutation-checked, the API UI was checked in a real browser, and IDE inspections, PHPStan at level max and Deptrac run on every change.
+I'm not a DDD expert, so I lean on tooling and review. The review agents earned their place: on the last branch they found that pruning could delete a notification still waiting to be published again. Claims in these docs are backed by a test or by a check on the running stack, and the API page was clicked through in a real browser.
 
-AI did not decide. Every design decision, including the gaps accepted for now, is mine and is recorded in [`docs/decisions.md`](docs/decisions.md). The rules the agents work under: [`AGENTS.md`](AGENTS.md).
+AI didn't make the decisions. Every design choice, including the gaps I accepted, is mine and is written down in [`docs/decisions.md`](docs/decisions.md). The rules the agents follow are in [`AGENTS.md`](AGENTS.md).
 
 ## How to try it
 
-Needs Docker, `make`, curl, `jq` and `uuidgen`. The same calls can be made from the browser at http://localhost:18080/docs/api.
+You need Docker, `make`, curl, `jq` and `uuidgen`. The same calls work from http://localhost:18080/docs/api.
 
 ```bash
 make setup   # app, queue worker, scheduler, PostgreSQL, Redis; migrations
@@ -153,11 +148,9 @@ curl -s "$API/invoices/$ID" | jq .data.status
 
 Calling the hook before the worker has run skips the email (D6).
 
----
-
 ## Technical reference
 
-**Stack:** PHP 8.5, Laravel 13, PostgreSQL 18, Redis, Docker (Laravel Sail runtime) and Make; PHPUnit, Pint, Larastan, Deptrac, Scramble; GitHub Actions.
+Stack: PHP 8.5, Laravel 13, PostgreSQL 18, Redis, Docker (Laravel Sail runtime) and Make; PHPUnit, Pint, Larastan, Deptrac, Scramble; GitHub Actions.
 
 ### Setup and ports
 
@@ -188,11 +181,11 @@ Two more containers run on the app image without ports: `queue` (the worker) and
 
 ### Quality gates
 
-- **Code style:** Pint with the Laravel preset, plus strict types, final classes and class imports.
-- **Static analysis:** Larastan at PHPStan level max, with no baseline.
-- **Module boundaries:** Deptrac, per module and per layer.
-- **Tests:** PHPUnit on PostgreSQL, in a separate `testing` database.
-- **CI:** GitHub Actions runs all of the above plus `composer audit` and a gitleaks secret scan.
+- Pint with the Laravel preset, plus strict types, final classes and imported class names.
+- Larastan at PHPStan level max, no baseline.
+- Deptrac, per module and per layer.
+- PHPUnit on PostgreSQL, in a separate `testing` database.
+- GitHub Actions runs all of these, plus `composer audit` and a gitleaks secret scan.
 
 ### Project structure
 
