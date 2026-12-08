@@ -5,14 +5,14 @@ declare(strict_types=1);
 namespace Modules\Invoices\Presentation\Http;
 
 use Illuminate\Http\JsonResponse;
-use Modules\Invoices\Application\CreateInvoice;
+use Modules\Invoices\Application\Actions\CreateInvoiceAction;
 use Symfony\Component\HttpFoundation\Response;
 
 final readonly class CreateInvoiceController
 {
-    public function __invoke(CreateInvoiceRequest $request, CreateInvoice $createInvoice): JsonResponse
+    public function __invoke(CreateInvoiceRequest $request, CreateInvoiceAction $createInvoiceAction): JsonResponse
     {
-        $invoice = $createInvoice->handle($request->toData());
+        $invoice = $createInvoiceAction($request->toData());
 
         return new InvoiceResource($invoice)
             ->response()

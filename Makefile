@@ -89,5 +89,6 @@ deptrac: ## Check module boundaries: modules talk to each other only through the
 ide-helper: ## Generate IDE helper files (gitignored)
 	$(EXEC) php artisan ide-helper:generate
 	$(EXEC) php artisan ide-helper:meta
+	$(EXEC) php artisan ide-helper:models --nowrite --dir=src
 
 check: lint analyse deptrac test ## Run all quality gates: style, static analysis, module boundaries, tests

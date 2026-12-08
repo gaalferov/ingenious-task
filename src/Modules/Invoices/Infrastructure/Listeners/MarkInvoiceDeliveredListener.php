@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Modules\Invoices\Infrastructure\Listeners;
 
 use Illuminate\Support\Facades\Log;
-use Modules\Invoices\Application\MarkInvoiceSentToClient;
+use Modules\Invoices\Application\Actions\MarkInvoiceSentToClientAction;
 use Modules\Invoices\Domain\Exceptions\InvoiceNotFound;
 use Modules\Invoices\Domain\ValueObjects\InvoiceId;
 use Modules\Notifications\Api\Events\WebhookDeliveredEvent;
@@ -19,7 +19,7 @@ use Modules\Notifications\Api\Events\WebhookDeliveredEvent;
 final readonly class MarkInvoiceDeliveredListener
 {
     public function __construct(
-        private MarkInvoiceSentToClient $markSentToClient,
+        private MarkInvoiceSentToClientAction $markSentToClientAction,
     ) {}
 
     public function handle(WebhookDeliveredEvent $event): void
@@ -27,7 +27,7 @@ final readonly class MarkInvoiceDeliveredListener
         $id = $event->resourceId->toString();
 
         try {
-            $this->markSentToClient->handle(InvoiceId::fromString($id));
+            ($this->markSentToClientAction)(InvoiceId::fromString($id));
         } catch (InvoiceNotFound) {
             Log::debug('Delivery reported for a resource that is not an invoice.', ['resource_id' => $id]);
         }

@@ -19,7 +19,7 @@ use Modules\Invoices\Domain\ValueObjects\InvoiceId;
 use Throwable;
 
 /**
- * Sends the invoice notification after `SendInvoice` recorded it in the outbox. Carries only
+ * Sends the invoice notification after `SendInvoiceAction` recorded it in the outbox. Carries only
  * the invoice id: the customer's data is read when the job runs, not copied into the queue.
  *
  * Retries: 8 attempts over about 11 hours (1 minute up to 5 hours apart). After the last one

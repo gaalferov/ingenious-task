@@ -60,7 +60,7 @@ Idempotency-Key: <a new UUID for each new request>
 
 Any other transition throws `InvalidStatusTransition`.
 
-Layers: `Domain` (no framework, checked by Deptrac), `Application` (`CreateInvoice`, `SendInvoice` and `MarkInvoiceSentToClient` use cases, the `NotifyCustomer` job, the `InvoiceNotifier` port), `Infrastructure` (Eloquent records, repository, the Notifications adapter, the delivery listener, the module's service provider, migrations), `Presentation` (controllers, form request, JSON resource, routes). `Api` is empty until another module needs something from Invoices.
+Layers: `Domain` (no framework, checked by Deptrac), `Application` (use cases as invokable actions: `CreateInvoiceAction`, `SendInvoiceAction`, `MarkInvoiceSentToClientAction`; the `NotifyCustomer` job, the `InvoiceNotifier` port), `Infrastructure` (Eloquent records, repository, the Notifications adapter, the delivery listener, the module's service provider, migrations), `Presentation` (controllers, form request, JSON resource, routes). `Api` is empty until another module needs something from Invoices.
 
 ## Sending
 

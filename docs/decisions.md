@@ -68,7 +68,7 @@ Sources: [the IETF draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-id
 
 **Context.** Sending notifies the customer through the Notifications module and moves the invoice to `sending`. The two writes go to different systems: a crash between them loses the email, or sends one for an invoice that never left `draft`. D3 keeps the network out of request transactions, and a broker (Redis now; RabbitMQ, Kafka or SQS later) cannot join a PostgreSQL transaction.
 
-**Decision.** `SendInvoice` runs one transaction that touches PostgreSQL only: it loads the invoice with a row lock (`lockForUpdate()`), calls `send()`, saves the status and records the `NotifyCustomer` job in `outbox_messages` (`Shared\Outbox\Outbox::add()`); the endpoint answers 202. `outbox:relay`, scheduled every five seconds, publishes unpublished rows oldest first, one per transaction (`FOR UPDATE SKIP LOCKED`, dispatch, mark `published_at`), to the queue on Redis. The worker runs `NotifyCustomer` on the `invoices` queue.
+**Decision.** `SendInvoiceAction` runs one transaction that touches PostgreSQL only: it loads the invoice with a row lock (`lockForUpdate()`), calls `send()`, saves the status and records the `NotifyCustomer` job in `outbox_messages` (`Shared\Outbox\Outbox::add()`); the endpoint answers 202. `outbox:relay`, scheduled every five seconds, publishes unpublished rows oldest first, one per transaction (`FOR UPDATE SKIP LOCKED`, dispatch, mark `published_at`), to the queue on Redis. The worker runs `NotifyCustomer` on the `invoices` queue.
 - Retries are Laravel job attributes: 8 tries over about 11 hours (backoff from 1 minute to 5 hours), a 30-second timeout. After the last try the job is in `failed_jobs` (the dead-letter queue) and `failed()` logs an error with the invoice id; it is re-run by hand with `queue:retry --queue=invoices` once the cause is fixed.
 - The job carries only the invoice id, reads the invoice when it runs and does nothing unless it is still `sending`.
 - The row lock makes a concurrent send wait and then get 409. Checked on the local stack: four parallel sends with different keys gave one 202, three 409 and one outbox row.
@@ -97,7 +97,7 @@ Sources: [transactional outbox](https://microservices.io/patterns/data/transacti
 
 **Context.** The Notifications module dispatches `WebhookDeliveredEvent` from `GET /api/notification/hook/delivered/{reference}` inside that request. Providers repeat webhooks, other modules can send notifications through the same module with their own ids, and the mock hook has no authentication, so anyone who knows an invoice id can call it. The Notifications module is not changed.
 
-**Decision.** `MarkInvoiceDeliveredListener`, a listener in the Invoices Infrastructure layer (it adapts another module's event), is registered in the module's provider and calls the `MarkInvoiceSentToClient` use case. The use case locks the invoice row and:
+**Decision.** `MarkInvoiceDeliveredListener`, a listener in the Invoices Infrastructure layer (it adapts another module's event), is registered in the module's provider and calls the `MarkInvoiceSentToClientAction` use case. The action locks the invoice row and:
 - moves `sending -> sent-to-client`;
 - does nothing for an invoice that is `sent-to-client` already (a repeat);
 - logs a warning and does nothing for a `draft` (never sent);

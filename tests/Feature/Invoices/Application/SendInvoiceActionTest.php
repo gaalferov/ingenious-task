@@ -6,7 +6,7 @@ namespace Tests\Feature\Invoices\Application;
 
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Schema;
-use Modules\Invoices\Application\SendInvoice;
+use Modules\Invoices\Application\Actions\SendInvoiceAction;
 use Modules\Invoices\Domain\Enums\InvoiceStatus;
 use Modules\Invoices\Domain\Invoice;
 use Modules\Invoices\Domain\InvoiceRepository;
@@ -18,8 +18,8 @@ use Modules\Invoices\Domain\ValueObjects\Quantity;
 use Modules\Invoices\Domain\ValueObjects\UnitPrice;
 use Tests\TestCase;
 
-/** The use case keeps the status and the outbox row together on its own, without the HTTP middleware's transaction. */
-final class SendInvoiceTransactionTest extends TestCase
+/** The action keeps the status and the outbox row together on its own, without the HTTP middleware's transaction. */
+final class SendInvoiceActionTest extends TestCase
 {
     public function testFailedOutboxInsertRollsBackTheStatus(): void
     {
@@ -33,7 +33,7 @@ final class SendInvoiceTransactionTest extends TestCase
         Schema::drop('outbox_messages');
 
         try {
-            $this->app->make(SendInvoice::class)->handle($id);
+            ($this->app->make(SendInvoiceAction::class))($id);
             self::fail('The send succeeded without an outbox table.');
         } catch (QueryException) {
         }

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Modules\Invoices\Application;
+namespace Modules\Invoices\Application\Actions;
 
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\Log;
@@ -17,7 +17,7 @@ use Modules\Invoices\Domain\ValueObjects\InvoiceId;
  * invoice changes nothing, and a report for a draft is logged and ignored rather than failed
  * (an error answer would make a real provider retry forever).
  */
-final readonly class MarkInvoiceSentToClient
+final readonly class MarkInvoiceSentToClientAction
 {
     public function __construct(
         private ConnectionInterface $db,
@@ -25,7 +25,7 @@ final readonly class MarkInvoiceSentToClient
     ) {}
 
     /** @throws InvoiceNotFound */
-    public function handle(InvoiceId $id): void
+    public function __invoke(InvoiceId $id): void
     {
         $this->db->transaction(function () use ($id): void {
             $invoice = $this->invoices->getForUpdate($id);

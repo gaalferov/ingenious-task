@@ -50,7 +50,7 @@ final class SendInvoiceTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonPath('message', 'An invoice without product lines cannot be sent.');
 
-        $this->assertStatus($id, 'draft');
+        $this->assertStillDraft($id);
         self::assertSame(0, OutboxMessage::query()->count());
     }
 
@@ -70,7 +70,7 @@ final class SendInvoiceTest extends TestCase
 
         $this->postJson("/api/invoices/{$id}/send")->assertStatus(400);
 
-        $this->assertStatus($id, 'draft');
+        $this->assertStillDraft($id);
         self::assertSame(0, OutboxMessage::query()->count());
     }
 
@@ -96,7 +96,7 @@ final class SendInvoiceTest extends TestCase
 
         $this->send($id)->assertInternalServerError();
 
-        $this->assertStatus($id, 'draft');
+        $this->assertStillDraft($id);
         $this->assertDatabaseCount('idempotency_keys', 1);
     }
 
@@ -120,8 +120,8 @@ final class SendInvoiceTest extends TestCase
         return $this->postJson("/api/invoices/{$id}/send", [], ['Idempotency-Key' => $key ?? (string) Str::uuid()]);
     }
 
-    private function assertStatus(string $id, string $status): void
+    private function assertStillDraft(string $id): void
     {
-        $this->getJson("/api/invoices/{$id}")->assertOk()->assertJsonPath('data.status', $status);
+        $this->getJson("/api/invoices/{$id}")->assertOk()->assertJsonPath('data.status', 'draft');
     }
 }

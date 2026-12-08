@@ -19,7 +19,7 @@ final class DeliveryWebhookTest extends TestCase
 
         $this->deliver($id)->assertNoContent();
 
-        $this->assertStatus($id, 'sent-to-client');
+        $this->assertInvoiceStatus($id, 'sent-to-client');
     }
 
     public function testRepeatedDeliveryChangesNothing(): void
@@ -30,7 +30,7 @@ final class DeliveryWebhookTest extends TestCase
 
         $this->deliver($id)->assertNoContent();
 
-        $this->assertStatus($id, 'sent-to-client');
+        $this->assertInvoiceStatus($id, 'sent-to-client');
         $log->shouldNotHaveReceived('warning');
     }
 
@@ -46,7 +46,7 @@ final class DeliveryWebhookTest extends TestCase
 
         $this->deliver($id)->assertNoContent();
 
-        $this->assertStatus($id, 'draft');
+        $this->assertInvoiceStatus($id, 'draft');
         $log->shouldHaveReceived('warning')->once();
     }
 
@@ -77,7 +77,7 @@ final class DeliveryWebhookTest extends TestCase
         return $this->get(route('notification.hook', ['action' => 'delivered', 'reference' => $id]));
     }
 
-    private function assertStatus(string $id, string $status): void
+    private function assertInvoiceStatus(string $id, string $status): void
     {
         $this->getJson("/api/invoices/{$id}")->assertOk()->assertJsonPath('data.status', $status);
     }

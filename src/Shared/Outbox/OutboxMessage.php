@@ -17,7 +17,7 @@ final class OutboxMessage extends Model
 {
     use MassPrunable;
 
-    public const UPDATED_AT = null;
+    public const null UPDATED_AT = null;
 
     protected $fillable = [
         'job',
