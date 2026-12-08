@@ -2,6 +2,16 @@
 
 Architecture decisions of this repository, oldest first. Each entry gives the context, the decision, the alternatives that were considered and the consequences. A decision is not rewritten later: a new entry supersedes it and says so. Factual corrections (a wrong path, an overstated claim) are made in place.
 
+- [D1](#d1-a-framework-free-invoice-aggregate-with-an-enum-transition-table) A plain PHP `Invoice` aggregate; the status rules live in `InvoiceStatus`; no framework in the Domain.
+- [D2](#d2-the-module-owns-its-schema) The Invoices module owns its migrations; one database.
+- [D3](#d3-a-required-idempotency-key-stored-in-postgresql-in-the-requests-transaction) Every POST needs a UUID `Idempotency-Key`, stored in the request's transaction.
+- [D4](#d4-json-for-every-api-response) Every `/api` response is JSON; domain errors answer 404, 409 or 422.
+- [D5](#d5-send-through-a-transactional-outbox-published-to-the-redis-queue) Sending records the job in an outbox; a relay publishes it to Redis (supersedes parts of D1 and D3).
+- [D6](#d6-a-tolerant-synchronous-delivery-listener) A synchronous delivery listener; repeats, drafts and other modules' ids change nothing.
+- [D7](#d7-cross-cutting-components-live-in-srcshared-not-in-app) Cross-cutting code lives in `src/Shared/<Component>`; `app/` stays empty.
+- [D8](#d8-the-outbox-redelivers-once-a-job-the-worker-never-handled) The outbox publishes again, once, a job the worker never handled.
+- [D9](#d9-the-api-description-is-generated-from-the-code) The OpenAPI description is generated from the code; what the code cannot tell lives in `ApiDocs` classes.
+
 ## D1. A framework-free `Invoice` aggregate with an enum transition table
 
 **Context.** `TASK.md` states invariants: an invoice is created only as `draft`, is sent only from `draft`, becomes `sent-to-client` only from `sending`, needs product lines with positive quantity and unit price to be sent, and derives its totals. Domain-Driven Design is preferred, and the module has to stay clear when more modules join.
@@ -12,7 +22,7 @@ Architecture decisions of this repository, oldest first. Each entry gives the co
 - `spatie/laravel-model-states` on an Eloquent model. A good choice where the Eloquent model is the aggregate (the style of Spatie's "Laravel Beyond CRUD"): state classes and transition configuration come for free. It does not fit a framework-free domain: the state lives on the model through a cast; `transitionTo()` assigns the new state and calls `save()` itself, which fights a conditional update owned by the repository (the send step needs one); the package docs warn against a hyphen in a state name, while the task's status is `sent-to-client`; and it adds a runtime dependency. Three states and two transitions do not pay for it. If the states gain their own behaviour later, the State pattern can move into the Domain as plain classes.
 - An Eloquent model as the aggregate with enum guards. The least code, but the rules can be bypassed through `update()` or the `lines()` relation, and every test of a rule needs the framework and a database.
 
-**Consequences.** More code than Active Record: the repository maps records to the aggregate. The domain tests are plain PHPUnit without the application or a database. The send step can put its compare-and-set into the repository.
+**Consequences.** More code than Active Record: the repository maps records to the aggregate. The domain tests are plain PHPUnit without the application or a database. The send step can put its compare-and-set into the repository (superseded by D5: a row lock took its place).
 
 Sources: [laravel-model-states introduction](https://spatie.be/docs/laravel-model-states/v2/introduction), [serializing states](https://github.com/spatie/laravel-model-states/blob/main/docs/working-with-states/02-serializing-states.md), [Laravel Beyond CRUD](https://spatie.be/index.php/courses/laravel-beyond-crud/intro).
 
@@ -27,7 +37,7 @@ Sources: [laravel-model-states introduction](https://spatie.be/docs/laravel-mode
 - A PostgreSQL schema per module: stronger isolation, but `migrate:fresh` and `RefreshDatabase` drop tables only in the `search_path` schemas, so it needs configuration for no gain with two tables.
 - CHECK constraints for positive quantity and price: defence in depth, but Blueprint has no API for them (raw SQL) and the aggregate is the only writer.
 
-**Consequences.** Larastan reads migrations from both folders (`databaseMigrationsPath`). The two options above stay open if more writers or modules appear.
+**Consequences.** Larastan reads migrations from every folder that has them (`databaseMigrationsPath`). The two options above stay open if more writers or modules appear.
 
 ## D3. A required `Idempotency-Key`, stored in PostgreSQL in the request's transaction
 
@@ -47,10 +57,10 @@ Sources: [laravel-model-states introduction](https://spatie.be/docs/laravel-mode
 - A third-party package: a new runtime dependency for about a hundred lines.
 
 **Consequences.**
-- A request behind the middleware runs in one database transaction, so it must not call the network. The send use case owns its own transaction: the atomic `draft -> sending` and a notification job dispatched to the `database` queue connection, so the job row commits with the status (a transactional outbox from stock Laravel); it answers 202. Behind the middleware that transaction nests as a savepoint, and the middleware adds only the key row. A job dispatched to redis or sync inside it would escape a rollback, so those connections are not used there.
+- A request behind the middleware runs in one database transaction, so it must not call the network. The send use case owns its own transaction: the atomic `draft -> sending` and a notification job dispatched to the `database` queue connection, so the job row commits with the status (a transactional outbox from stock Laravel); it answers 202. Behind the middleware that transaction nests as a savepoint, and the middleware adds only the key row. A job dispatched to redis or sync inside it would escape a rollback, so those connections are not used there. (Superseded by D5: the job is recorded in an outbox table and published to Redis after the commit.)
 - A stored response keeps a copy of the customer's name and email for 24 hours.
 - The scope is method, path and key, because the project has no authentication. With authentication the user id must join the scope and the unique index; otherwise a client that knows another client's key and request body could read that response.
-- The local Docker stack runs no scheduler; production runs `schedule:run` from cron.
+- The local Docker stack runs no scheduler; production runs `schedule:run` from cron. (Superseded by D5: the stack runs a scheduler.)
 
 Sources: [the IETF draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/), [Stripe idempotent requests](https://docs.stripe.com/api/idempotent_requests).
 
@@ -58,7 +68,7 @@ Sources: [the IETF draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-id
 
 **Context.** Laravel renders errors as JSON only for `Accept: application/json` or XHR requests. A plain curl got a 302 redirect on a validation error and an HTML 404 for a malformed id.
 
-**Decision.** `shouldRenderJsonWhen()` in `bootstrap/app.php` renders everything under `api/*` as JSON. The Invoices module maps its own domain exceptions in its provider (invalid data 422, unknown invoice 404) and does not report them to the log, because they are client errors; the Domain knows nothing about HTTP.
+**Decision.** `shouldRenderJsonWhen()` in `bootstrap/app.php` renders everything under `api/*` as JSON. The Invoices module maps its own domain exceptions in its provider (invalid data 422, unknown invoice 404, a forbidden status change 409, sending without lines 422) and does not report them to the log, because they are client errors; the Domain knows nothing about HTTP.
 
 **Alternatives.** Documenting "send an `Accept` header"; a middleware in the module that forces the header (custom code for a framework feature).
 
@@ -131,12 +141,12 @@ The webhook answers 204 in all these cases. A database error propagates, the web
 
 ## D8. The outbox redelivers, once, a job the worker never handled
 
-**Context.** After D5 the outbox knows that a job was published, not whether it ever ran. A job lost in the queue after publishing (Redis lost its last writes, a failover to a replica that lagged, an eviction, a flush) leaves its invoice `sending` with nobody told. The other ways an invoice stays `sending` are handled elsewhere or accepted: a job that failed for good waits in `failed_jobs` for a manual `queue:retry` (D5), and a provider retries a delivery webhook that failed on our side until it gets a 2xx, since the listener answers 500 on a database error (D6). Two cases leave an invoice `sending` with nothing reporting it, accepted for now: a failed job nobody retried within the 7 days `failed_jobs` keeps it, and a delivery the provider never confirms (the mock sends no webhook by itself; a real provider may give up). An alert on invoices `sending` for longer than a day would close both; it belongs to the Invoices module. This entry closes the lost-job gap, which is the outbox's own.
+**Context.** After D5 the outbox knows that a job was published, not that it ran. A job lost in Redis after publishing leaves its invoice `sending` unnoticed. Two other cases leave an invoice `sending` with nothing reporting it, accepted for now: a failed job nobody retried within the 7 days `failed_jobs` keeps it, and a delivery the provider never confirms. An alert on invoices `sending` for longer than a day would close both; it belongs to the Invoices module.
 
 **Decision.**
 - `outbox_messages` gets `handled_at`, set when the worker is done with the job: it succeeded (`JobProcessed`) or failed for good (`JobFailed`, the job is in `failed_jobs`). It gets `redeliveries` too, a counter.
 - The relay dispatches inside `Context::scope()` with the row id as hidden context; Laravel carries the context in the queue payload and restores it before the job runs, and `queue:retry` keeps it. Job classes do not change.
-- `MarkOutboxMessageHandledListener` listens to both events and marks the row, only for the row's own job class (a job dispatched from inside an outbox job inherits the context) and not for a job that released itself (it runs again). It never throws and runs its update in a savepoint: on `JobFailed` it runs before the worker's own listener that records the job in `failed_jobs`, so an exception would keep a failed job out of `failed_jobs`; and on PostgreSQL a failed statement aborts the surrounding transaction.
+- `MarkOutboxMessageHandledListener` marks the row on both events, only for the row's own job class and not for a job that released itself. It never throws (on `JobFailed` it runs before the worker writes `failed_jobs`) and updates in a savepoint, because on PostgreSQL a failed statement aborts the surrounding transaction.
 - `outbox:redeliver`, hourly, resets `published_at` of rows published more than 24 hours ago (`--after`), never handled and not yet redelivered, and increments `redeliveries`; the relay publishes them on its next run. One warning per row. A row still not handled after its redelivery is reported as one error per run with the ids, until it is handled or pruned, and is not sent again.
 - The threshold must exceed the longest retry window of an outbox job (`NotifyCustomer`: 8 tries over about 11.4 hours; a test pins this).
 - Pruning removes rows handled more than 7 days ago, and rows never handled after their redelivery 7 days after they were published again; a reset row waiting for the relay is unpublished and kept. Rows published before this change are marked handled by the migration, so the history is not published again.

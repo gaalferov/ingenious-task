@@ -127,15 +127,18 @@ Service provider (bindings, `loadMigrationsFrom`, `loadRoutesFrom`, exception ma
 
 ## Tests
 
-- Domain, plain PHPUnit without the application or a database: the full status table (all nine pairs), value object bounds (0, 1, maximum, maximum + 1, negative, blank, 255 and 256 multibyte characters, bad email), the overflow guard, and the aggregate's transitions.
-- Repository on real PostgreSQL: round trip with lines in order, unknown id, UUID v7 ids.
-- HTTP: create with and without lines, the 422 cases including wrong JSON types, the overflow, view in the task's format, upper-case ids, 404s, JSON without an `Accept` header.
-- Send over HTTP: 202 with one outbox row, 409 for a second send, 422 without lines, 404s, 400 without a key, replay with the same key, and a failing outbox insert that leaves the invoice `draft` and the key free.
-- Outbox and relay: a rolled-back caller leaves no row; the payload is encrypted and a tampered one is not published; an invalid `--limit` is rejected; the relay publishes in order, skips published rows, keeps a row unpublished when the dispatch fails and keeps rows published before a failure; a relayed job marks its own row handled (also after a final failure), but not a job of another class, a released job or a job without the context, and a failing mark is reported without breaking the transaction; `outbox:redeliver` resets only rows past the threshold that were never handled and not yet redelivered, logs a warning per row and an error for rows past the bound, and runs hourly; pruning keeps unpublished rows and rows waiting for a redelivery.
-- The job with a fake port: notifies a `sending` invoice once, skips other statuses and unknown ids, logs the invoice id when it finally fails, runs on the `invoices` queue, and its whole retry window (41,100 s) ends before `outbox:redeliver` would publish it again. The adapter (plain PHPUnit): reference, recipient, subject and the total in major units.
-- Delivery through the real Notifications webhook: `sending -> sent-to-client`, a repeat, an unknown id and a draft (all 204).
-- End to end: create, send, relay (the `sync` queue in tests runs the job through the real Notifications facade with a recording driver), webhook, view shows `sent-to-client`.
-- Idempotency middleware on test routes: missing and malformed keys, replay, different body, failures that free the key, independent paths, pruning. The parallel case relies on PostgreSQL's `ON CONFLICT` wait; one PHPUnit connection cannot block on itself, so it was checked with two database sessions instead.
+Each rule is tested where it lives, with the cheapest setup that can still fail:
+
+| Level | What | Why there |
+|---|---|---|
+| Domain, plain PHPUnit | all nine status pairs, value object bounds (0, 1, maximum, maximum + 1, 255 and 256 multibyte characters), the total overflow | the rules have no framework, so a test needs no application or database |
+| Repository, idempotency, outbox on real PostgreSQL | round trip, the row lock on send (a second session times out), `ON CONFLICT`, `SKIP LOCKED`, savepoints, relay failures, redelivery and pruning | these guarantees are database behaviour; a mock would only test the mock |
+| HTTP | every answer in the API table, replay with the same key, a failing outbox insert that leaves the invoice `draft`, the webhook's 500 on a database error | the contract a client and the provider see |
+| Job and adapter | against a fake port: skips, the failure log, the queue; the whole retry window (41,100 s) ends before `outbox:redeliver` publishes again | the job's decisions without a network |
+| End to end | create, send, relay, the real Notifications facade, the webhook, `sent-to-client` | one test that the pieces fit |
+| API description | `docs/openapi.json` matches the code; documented error statuses are the rendered ones | the description cannot drift |
+
+Guard tests that passed before their code existed were checked by mutation: the code was broken on purpose and the test had to fail. Four parallel sends were also run on the stack (one 202, three 409).
 
 ## Next steps
 
