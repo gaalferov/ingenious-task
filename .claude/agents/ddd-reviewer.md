@@ -64,7 +64,7 @@ You DO NOT edit.
   `TASK.md` is enforced by the aggregate root itself. An invariant enforced only in a
   controller, form request or use case is HIGH: the next caller skips it.
 - **T2 Intention-revealing behaviour.** State changes through methods named after
-  the domain (`send()`, `markDeliveredToClient()`), never public setters or
+  the domain (`send()`, `markSentToClient()`), never public setters or
   `setStatus()`. The status transition table lives in one place.
 - **T3 Value object versus DTO.** A value object is a domain concept that protects
   itself: immutable, validated in the constructor (an invalid one cannot exist),
@@ -102,7 +102,7 @@ If you notice one, a single line naming the owner is enough.
 
 ## Tier C - pragmatic exceptions (never flag)
 
-1. A thin integration module with no Domain layer (the given Notifications mock is a
+1. A thin integration module with no Domain layer (the Notifications mock is a
    generic subdomain; a transaction script is fine there).
 2. A read side that skips the aggregate and returns a read model for "view invoice".
 3. HTTP validation at the edge in addition to the domain invariants.

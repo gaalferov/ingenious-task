@@ -6,6 +6,7 @@ namespace Modules\Invoices\Application\Actions;
 
 use Modules\Invoices\Application\Data\CreateInvoiceData;
 use Modules\Invoices\Application\Data\ProductLineData;
+use Modules\Invoices\Domain\Exceptions\InvalidInvoiceData;
 use Modules\Invoices\Domain\Invoice;
 use Modules\Invoices\Domain\InvoiceRepository;
 use Modules\Invoices\Domain\ProductLine;
@@ -21,6 +22,7 @@ final readonly class CreateInvoiceAction
         private InvoiceRepository $invoices,
     ) {}
 
+    /** @throws InvalidInvoiceData a value breaks a domain rule the request cannot check, e.g. the total is too large */
     public function __invoke(CreateInvoiceData $data): Invoice
     {
         $invoice = Invoice::draft(

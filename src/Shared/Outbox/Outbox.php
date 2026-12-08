@@ -11,7 +11,8 @@ use Illuminate\Contracts\Queue\ShouldQueue;
  * Transactional outbox: records a queued job in the database instead of pushing it to the
  * queue. Call it inside the transaction that makes the change the job follows up on; the
  * job then exists if and only if the change commits. `outbox:relay` publishes it to the
- * queue afterwards, so the transaction never writes to the broker.
+ * queue afterwards, so the transaction never writes to the broker, and `outbox:redeliver`
+ * publishes it once more if the worker never handled it.
  *
  * The job is stored serialized, as Laravel's queue stores it, and encrypted with the app key
  * (authenticated encryption): the relay unserializes only payloads this application wrote, so

@@ -7,6 +7,7 @@ namespace Tests\Feature\Invoices;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Str;
 use Modules\Notifications\Infrastructure\Drivers\DriverInterface;
+use Shared\Outbox\OutboxMessage;
 use Tests\TestCase;
 
 /**
@@ -42,6 +43,7 @@ final class SendAndDeliverTest extends TestCase
 
         self::assertSame(0, Artisan::call('outbox:relay'));
         self::assertSame([['jane@example.com', $id]], $driver->sent);
+        self::assertNotNull(OutboxMessage::query()->sole()->handled_at);
 
         $this->get(route('notification.hook', ['action' => 'delivered', 'reference' => $id]))->assertNoContent();
 

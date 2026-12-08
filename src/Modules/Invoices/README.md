@@ -10,8 +10,6 @@ Creates invoices, shows them and sends them to the customer. Requirements: [`TAS
 | `GET` | `/api/invoices/{invoiceId}` | `200` with the invoice; `404` for an unknown or malformed id |
 | `POST` | `/api/invoices/{invoiceId}/send` | `202` with the invoice in `sending` (the email goes out asynchronously); `409` if it is not a draft; `422` without product lines; `404`; `400` without a UUID `Idempotency-Key` |
 
-Runnable examples: [`Presentation/invoices.http`](Presentation/invoices.http) (PhpStorm HTTP client).
-
 ```json
 POST /api/invoices
 Content-Type: application/json
@@ -49,7 +47,7 @@ Idempotency-Key: <a new UUID for each new request>
 ## Domain model
 
 - `Invoice` is the aggregate root: id, customer, status, product lines, total price. Every rule of the task is checked inside it.
-- Value objects validate themselves and cannot exist in an invalid state: `InvoiceId` (UUID), `Name` (1 to 255 printable characters, not blank also in Unicode terms; used for the customer name and the product name), `Customer` (`Name` and `Email`), `Quantity` and `UnitPrice` (1 to 2,147,483,647, the range of the integer columns), `Money` (refuses a total above `PHP_INT_MAX` instead of turning into a float), `ProductLine` (product name, quantity, unit price, total unit price).
+- Value objects validate themselves and cannot exist in an invalid state: `InvoiceId` (UUID), `Name` (1 to 255 characters, no control characters, not blank also in Unicode terms; used for the customer name and the product name), `Customer` (`Name` and `Email`), `Quantity` and `UnitPrice` (1 to 2,147,483,647, the range of the integer columns), `Money` (refuses a total above `PHP_INT_MAX` instead of turning into a float), `ProductLine` (product name, quantity, unit price, total unit price).
 - Status transitions, defined in one place (`InvoiceStatus::canTransitionTo()`):
 
 | From | Method | To | Guard |
@@ -114,30 +112,37 @@ Service provider (bindings, `loadMigrationsFrom`, `loadRoutesFrom`, exception ma
 | worker not running | the job waits in Redis | `sending` | sent when a worker starts |
 | Notifications throws (provider down) | the attempt fails | `sending` | 8 tries over about 11 hours, then `failed_jobs` and an error log; `queue:retry --queue=invoices` by hand |
 | worker dies during the call | the job stays reserved | `sending` | retried after `retry_after` (90 s); a duplicate email is possible |
-| Redis loses data | a published job is gone | `sending` | AOF limits the loss to about a second; a sweep for stuck invoices is the next step |
+| Redis loses data | a published job is gone | `sending` | AOF limits the loss to about a second; `outbox:redeliver` publishes it again once after 24 h (D8) |
+| a job still in the queue 24 h after publishing (worker down, or a provider outage stretching its retries) | the job waits in Redis | `sending` | one more copy is published: at most two emails (D8) |
+| the mark after the job fails (database down at that moment) | the job ran, the row stays unhandled | `sending` | published once more after 24 h, a second email is possible; the error is reported (D8) |
+| still not handled after the redelivery | not sent again | `sending` | an error log with the outbox ids every hour until a person resets the row, or until it is pruned 7 days after the redelivery; then nothing reports it (D8) |
+| failed job pruned from `failed_jobs` after 7 days without a retry | - | `sending` | nothing reports it; accepted: an operator retries failed jobs (D8) |
 | the job runs when the invoice is no longer `sending` | - | unchanged | the job does nothing |
 | webhook for an id that is not an invoice | - | - | 204, debug log |
 | webhook repeated | - | `sent-to-client` | 204, nothing changes |
 | webhook for a `draft` | - | `draft` | 204, warning log |
 | webhook, database error | the listener throws | `sending` | 500; the provider retries |
-| webhook never arrives | - | `sending` | a sweep for stuck invoices is the next step |
+| delivery never confirmed (the mock sends no webhook by itself; a provider gives up) | - | `sending` | nothing reports it; accepted for now (D8) |
 | webhook before the job ran (forged, or the mock hook called too early) | the job skips | `sent-to-client`, no email | accepted with the mock: a real provider reports delivery only after sending, through a signed webhook (D6) |
 
 ## Tests
 
-- Domain, plain PHPUnit without the application or a database: the full status table (all nine pairs), value object bounds (0, 1, maximum, maximum + 1, negative, blank, 255 and 256 multibyte characters, bad email), the overflow guard, and the aggregate's transitions.
-- Repository on real PostgreSQL: round trip with lines in order, unknown id, UUID v7 ids.
-- HTTP: create with and without lines, the 422 cases including wrong JSON types, the overflow, view in the task's format, upper-case ids, 404s, JSON without an `Accept` header.
-- Send over HTTP: 202 with one outbox row, 409 for a second send, 422 without lines, 404s, 400 without a key, replay with the same key, and a failing outbox insert that leaves the invoice `draft` and the key free.
-- Outbox and relay: a rolled-back caller leaves no row; the payload is encrypted and a tampered one is not published; an invalid `--limit` is rejected; the relay publishes in order, skips published rows, keeps a row unpublished when the dispatch fails and keeps rows published before a failure; pruning keeps unpublished rows.
-- The job with a fake port: notifies a `sending` invoice once, skips other statuses and unknown ids, logs the invoice id when it finally fails, runs on the `invoices` queue. The adapter (plain PHPUnit): reference, recipient, subject and the total in major units.
-- Delivery through the real Notifications webhook: `sending -> sent-to-client`, a repeat, an unknown id and a draft (all 204).
-- End to end: create, send, relay (the `sync` queue in tests runs the job through the real Notifications facade with a recording driver), webhook, view shows `sent-to-client`.
-- Idempotency middleware on test routes: missing and malformed keys, replay, different body, failures that free the key, independent paths, pruning. The parallel case relies on PostgreSQL's `ON CONFLICT` wait; one PHPUnit connection cannot block on itself, so it was checked with two database sessions instead.
+Each rule is tested where it lives, with the cheapest setup that can still fail:
+
+| Level | What | Why there |
+|---|---|---|
+| Domain, plain PHPUnit | all nine status pairs, value object bounds (0, 1, maximum, maximum + 1, 255 and 256 multibyte characters), the total overflow | the rules have no framework, so a test needs no application or database |
+| Repository, idempotency, outbox on real PostgreSQL | round trip, the row lock on send (a second session times out), `ON CONFLICT`, `SKIP LOCKED`, savepoints, relay failures, redelivery and pruning | these guarantees are database behaviour; a mock would only test the mock |
+| HTTP | every answer in the API table, replay with the same key, a failing outbox insert that leaves the invoice `draft`, the webhook's 500 on a database error | the contract a client and the provider see |
+| Job and adapter | against a fake port: skips, the failure log, the queue; the whole retry window (41,100 s) ends before `outbox:redeliver` publishes again | the job's decisions without a network |
+| End to end | create, send, relay, the real Notifications facade, the webhook, `sent-to-client` | one test that the pieces fit |
+| API description | `docs/openapi.json` matches the code; documented error statuses are the rendered ones | the description cannot drift |
+
+Guard tests that passed before their code existed were checked by mutation: the code was broken on purpose and the test had to fail. Four parallel sends were also run on the stack (one 202, three 409).
 
 ## Next steps
 
-- Recovery of an invoice stuck in `sending` (its job lost after publishing, pruned from `failed_jobs`, or no delivery webhook): a scheduled sweep that records the notification again after a timeout.
+- An alert on invoices that stay `sending` for longer than a day: it would report a failed job nobody retried within 7 days and a delivery the provider never confirmed, the two cases nothing reports today (D8). It needs the time an invoice entered `sending`.
 - A signed delivery webhook once a real provider is used (D6).
 - An inbox (processed message ids) if the provider cannot deduplicate by the reference.
 - A product catalog module: a line is created from a product id and a quantity; the name and unit price come from the catalog and are stored on the line as a snapshot.

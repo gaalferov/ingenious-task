@@ -10,6 +10,11 @@ use Symfony\Component\HttpFoundation\Response;
 
 final readonly class CreateInvoiceController
 {
+    /**
+     * Create a draft invoice.
+     *
+     * 201 with the invoice and a `Location` header.
+     */
     public function __invoke(CreateInvoiceRequest $request, CreateInvoiceAction $createInvoiceAction): JsonResponse
     {
         $invoice = $createInvoiceAction($request->toData());

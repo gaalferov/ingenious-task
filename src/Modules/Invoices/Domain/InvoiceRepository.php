@@ -25,6 +25,9 @@ interface InvoiceRepository
      */
     public function getForUpdate(InvoiceId $id): Invoice;
 
-    /** Stores the status of an invoice that exists already; its lines never change. */
+    /**
+     * Stores the status of an invoice that exists already; its lines never change. There is
+     * no version check: load the invoice with getForUpdate() in the same transaction first.
+     */
     public function save(Invoice $invoice): void;
 }

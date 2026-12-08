@@ -7,10 +7,12 @@
     "require": {
         "php": "^8.5",
         "laravel/framework": "^13.0",
-        "laravel/tinker": "^3.0"
+        "laravel/tinker": "^3.0",
+        "ramsey/uuid": "^4.9"
     },
     "require-dev": {
         "barryvdh/laravel-ide-helper": "^3.8",
+        "dedoc/scramble": "^0.13.55",
         "deptrac/deptrac": "^4.7",
         "fakerphp/faker": "^1.24",
         "larastan/larastan": "^3.15",

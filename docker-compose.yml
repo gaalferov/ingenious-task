@@ -28,6 +28,8 @@ services:
                 condition: service_healthy
     queue:
         image: 'sail-8.5/app'
+        # Built by the app service; there is nothing to pull from a registry.
+        pull_policy: never
         command: ['php', 'artisan', 'queue:work', 'redis', '--queue=invoices,default']
         restart: unless-stopped
         environment:
@@ -46,6 +48,8 @@ services:
                 condition: service_healthy
     scheduler:
         image: 'sail-8.5/app'
+        # Built by the app service; there is nothing to pull from a registry.
+        pull_policy: never
         command: ['php', 'artisan', 'schedule:work']
         restart: unless-stopped
         environment:

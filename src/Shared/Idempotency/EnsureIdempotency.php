@@ -28,7 +28,10 @@ use Throwable;
  */
 final readonly class EnsureIdempotency
 {
-    private const string HEADER = 'Idempotency-Key';
+    /** The route middleware alias. */
+    public const string ALIAS = 'idempotent';
+
+    public const string HEADER = 'Idempotency-Key';
 
     public function __construct(
         private ConnectionInterface $db,

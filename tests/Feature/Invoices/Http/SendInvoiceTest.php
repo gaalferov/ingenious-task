@@ -42,6 +42,19 @@ final class SendInvoiceTest extends TestCase
         self::assertSame(1, OutboxMessage::query()->count());
     }
 
+    public function testSendingADeliveredInvoiceIsAConflict(): void
+    {
+        $id = $this->createInvoice();
+        $this->send($id)->assertAccepted();
+        $this->get(route('notification.hook', ['action' => 'delivered', 'reference' => $id]))->assertNoContent();
+
+        $this->send($id)
+            ->assertConflict()
+            ->assertJsonPath('message', 'An invoice cannot move from sent-to-client to sending.');
+
+        self::assertSame(1, OutboxMessage::query()->count());
+    }
+
     public function testSendingAnInvoiceWithoutLinesIsUnprocessable(): void
     {
         $id = $this->createInvoice([]);
