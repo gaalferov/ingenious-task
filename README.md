@@ -36,7 +36,34 @@ sequenceDiagram
     I-->>C: 200 sent-to-client
 ```
 
+## Run it
+
+```bash
+make setup   # app, queue worker, scheduler, PostgreSQL, Redis; migrations
+make check   # code style, static analysis, Deptrac and the tests
+```
+
+Then open http://localhost:18080/docs/api to read the API and send requests from the browser, or follow [How to try it](#how-to-try-it) with curl. Docker and `make` are all the host needs.
+
 ## How it works
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "sent-to-client" as SentToClient
+    [*] --> draft : create
+    draft --> sending : send, needs a product line
+    sending --> SentToClient : delivery confirmed
+    SentToClient --> [*]
+```
+
+| Method | Endpoint | Answer |
+|---|---|---|
+| `POST` | `/api/invoices` | `201` with the draft and a `Location` header; `422` for invalid input |
+| `GET` | `/api/invoices/{id}` | `200` with the invoice, lines and totals; `404` |
+| `POST` | `/api/invoices/{id}/send` | `202`, the invoice is `sending`; `409` if it is not a draft; `422` without product lines |
+| `GET` | `/api/notification/hook/delivered/{id}` | `204`; the mock provider's delivery webhook |
+
 
 1. `POST /api/invoices` checks the input (a form request, then value objects in the domain) and stores a `draft`.
 2. `POST /api/invoices/{id}/send` runs one transaction: it locks the row, moves the invoice to `sending` and records `NotifyCustomer` in the outbox. The answer is `202` right away, `409` if the invoice is not a draft, `422` if it has no product lines.
@@ -44,7 +71,7 @@ sequenceDiagram
 4. The worker notifies the customer if the invoice is still `sending`, with the invoice id as the reference, and marks the outbox row handled.
 5. The provider calls the delivery hook, and an Invoices listener moves the invoice to `sent-to-client`.
 
-Every `POST` needs a UUID `Idempotency-Key`; a retry with the same key gets the first answer again. The API description is in [`docs/openapi.json`](docs/openapi.json). With the stack running, open http://localhost:18080/docs/api to read it and send requests from the browser.
+Every `POST` needs a UUID `Idempotency-Key` (`400` without one); a retry with the same key gets the first answer again. The API description is in [`docs/openapi.json`](docs/openapi.json). With the stack running, open http://localhost:18080/docs/api to read it and send requests from the browser.
 
 ## How it is built
 
@@ -69,7 +96,7 @@ flowchart TB
     P -.->|idempotent route middleware| IK
 ```
 
-The arrows are the only dependencies [Deptrac](deptrac.yaml) allows. Anything else, say the Domain importing Laravel or Invoices reaching into Notifications internals, fails `make check` and CI. A module registers its routes, migrations and bindings in its own provider, so a new module is a new folder, a provider and a Deptrac layer, and it can reuse the outbox and the idempotency middleware from `src/Shared`. I used Laravel's own tools wherever they fit and wrote custom code only for the domain and the outbox.
+The arrows are the only dependencies [Deptrac](deptrac.yaml) allows. Anything else fails `make check` and CI: Invoices reaching into Notifications internals, say, or the Domain using any library but `ramsey/uuid`. A test adds what Deptrac can't see, calls to Laravel helpers such as `now()` from the Domain. A module registers its routes, migrations and bindings in its own provider, so a new module is a folder, a provider listed in `bootstrap/providers.php` and its layers in `deptrac.yaml`, and it can reuse the outbox and the idempotency middleware from `src/Shared`. I used Laravel's own tools wherever they fit and wrote custom code only for the domain and the outbox.
 
 ## Why it is built this way
 
@@ -80,7 +107,12 @@ The full reasoning, with the alternatives, is in [`docs/decisions.md`](docs/deci
 - A broker can't join a PostgreSQL transaction, hence the outbox ([D5](docs/decisions.md#d5-send-through-a-transactional-outbox-published-to-the-redis-queue)). Only the email is asynchronous; `409` and `422` still come back immediately.
 - The delivery listener runs synchronously and answers `204` to repeats, drafts and other modules' ids. A database error gives `500`, so the provider retries ([D6](docs/decisions.md#d6-a-tolerant-synchronous-delivery-listener)).
 - A job the worker hasn't handled 24 hours after publishing is published once more, never twice ([D8](docs/decisions.md#d8-the-outbox-redelivers-once-a-job-the-worker-never-handled)).
+- An invoice that stays `sending` for more than a day is logged every hour, so support can find a failed job nobody retried or a delivery nobody confirmed ([D10](docs/decisions.md#d10-an-hourly-report-of-invoices-stuck-in-sending)).
 - Smaller ones: the module owns its migrations ([D2](docs/decisions.md#d2-the-module-owns-its-schema)), everything under `/api` answers JSON ([D4](docs/decisions.md#d4-json-for-every-api-response)), shared components live in `src/Shared` ([D7](docs/decisions.md#d7-cross-cutting-components-live-in-srcshared-not-in-app)), and the API description is generated from the code ([D9](docs/decisions.md#d9-the-api-description-is-generated-from-the-code)).
+
+## Scope
+
+Three endpoints don't strictly need an outbox, a redelivery and a generated API description. I built them because the task asks how the workflow recovers and how it would grow, and both answers are easier to show in code than to argue. For a one-day version I'd keep the domain, the idempotency key and the outbox, and drop the redelivery (D8), the stuck report (D10) and the API description (D9).
 
 ## When things go wrong
 
@@ -91,16 +123,16 @@ Delivery is at least once: a crash loses nothing, but the customer can get a dup
 | Double click or retry | The same key replays the first answer; a second send gets `409` |
 | Crash during the send | The status and the outbox row commit together, or neither does |
 | Relay, Redis or worker down | The job waits and goes out when they are back |
-| Provider down | 8 tries over about 11 hours, then `failed_jobs`, an error log and a manual `queue:retry` |
+| Provider down | 8 tries over about 11.4 hours, then `failed_jobs`, an error log and a manual `queue:retry` |
 | Relay or worker crashes mid-way | The job runs again; the reference lets a provider deduplicate |
 | Job lost in Redis, or not handled for 24 h | Published once more (at most two emails), then an hourly error log |
 | Webhook repeated, for a draft or for another module's id | `204`, nothing changes |
 
-Two cases are accepted for now and nothing reports them: a failed job nobody retries within 7 days, and a delivery the provider never confirms (D8).
+An invoice still `sending` after a day, because its failed job was never retried or the provider never confirmed delivery, shows up in an error log every hour (D10).
 
 ## Testing strategy
 
-Each rule is tested at the level where it lives. Domain rules run as plain PHPUnit. Database guarantees (row locks, `ON CONFLICT`, `SKIP LOCKED`, savepoints) run on real PostgreSQL, because a mock would only test the mock. HTTP tests cover every answer in the API table, and one end-to-end test goes through the real Notifications facade. Tests that passed before their code existed were checked by mutation: I broke the code on purpose and made sure they failed. The full table: [tests](src/Modules/Invoices/README.md#tests).
+Each rule is tested at the level where it lives. Domain rules run as plain PHPUnit. Database behaviour runs on real PostgreSQL, because a mock would only test the mock: the row lock against a second session, savepoints, `ON CONFLICT` and the outbox queries. HTTP tests cover every answer in the API table, and one end-to-end test goes through the real Notifications facade. Tests that passed before their code existed were checked by mutation by hand: I broke the code on purpose and made sure they failed. The full table: [tests](src/Modules/Invoices/README.md#tests).
 
 ## Where to look
 
@@ -109,7 +141,7 @@ Each rule is tested at the level where it lives. Domain rules run as plain PHPUn
 | Architecture and module boundaries | [How it is built](#how-it-is-built), [`deptrac.yaml`](deptrac.yaml), `src/Modules/Invoices` |
 | A larger application with more modules | [How it is built](#how-it-is-built), [D2](docs/decisions.md#d2-the-module-owns-its-schema), [D7](docs/decisions.md#d7-cross-cutting-components-live-in-srcshared-not-in-app) |
 | Testing strategy | [Testing strategy](#testing-strategy), `tests/` |
-| Send and deliver when things go wrong | [When things go wrong](#when-things-go-wrong), [D5](docs/decisions.md#d5-send-through-a-transactional-outbox-published-to-the-redis-queue), [D6](docs/decisions.md#d6-a-tolerant-synchronous-delivery-listener), [D8](docs/decisions.md#d8-the-outbox-redelivers-once-a-job-the-worker-never-handled) |
+| Send and deliver when things go wrong | [When things go wrong](#when-things-go-wrong), [D5](docs/decisions.md#d5-send-through-a-transactional-outbox-published-to-the-redis-queue), [D6](docs/decisions.md#d6-a-tolerant-synchronous-delivery-listener), [D8](docs/decisions.md#d8-the-outbox-redelivers-once-a-job-the-worker-never-handled), [D10](docs/decisions.md#d10-an-hourly-report-of-invoices-stuck-in-sending) |
 
 ## How AI was used
 
